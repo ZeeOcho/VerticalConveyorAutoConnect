@@ -194,9 +194,19 @@ following:
 - at least six direct seams finalized by one blueprint placement, followed by
   immediate save, quit to desktop, reload, and item-flow verification.
 
-Also test a 1 cm vertical offset and other short non-zero spans. They must remain
-on the generated-bridge path; this patch must not widen direct-contact tolerance
-or silently reinterpret nudge offsets as coincident geometry.
+Endpoints up to 2 cm apart (`EndpointPositionTolerance`) count as coincident and
+take the direct path. Also test a 3 cm vertical offset and other short spans
+above the tolerance. They must remain on the generated-bridge path.
+
+## Position tolerance (saved and stacked blueprints)
+
+- **PT1:** place a blueprint onto floor holes built in an earlier session (save,
+  quit to desktop, reload, then place). Test at least one far-from-origin map
+  position (|X| or |Y| above 100,000). Every aligned seam must preview and build.
+- **PT2:** stack the same blueprint three or more times with Floor Hole ↔ Floor
+  Hole seams. Every seam of every layer must connect, not only some of them.
+- **PT3:** a blueprint offset sideways by 3 cm or more must find no target in
+  that column.
 
 Any `direct post-condition failed`, `direct finalization failed`, or
 `direct post-construct audit failed` line is a regression artifact and should be

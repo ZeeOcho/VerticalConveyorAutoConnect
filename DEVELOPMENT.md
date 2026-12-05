@@ -30,7 +30,12 @@ bridge is eligible only when `CanConstruct()` is true.
 
 Do not add arbitrary mod-defined distance, height, clearance, or angular
 thresholds. Numerical tolerances are limited to engine equality semantics or
-values supplied by vanilla/API data.
+values supplied by vanilla/API data, with one measured exception: endpoint
+positions count as the same column or height within 2 cm
+(`EndpointPositionTolerance`). Positions loaded from a save are single
+precision, and stacked blueprints were measured up to 2.4 mm apart, so engine
+equality (1e-4 cm) silently dropped real seams. The value comes from Conveyor
+Lift Auto-Connect Plus 1.1.2, where it was tested in game.
 
 The one intentional validation-context correction is suppression of transient
 `UFGCDInvalidFloor` on the tagged synthetic blueprint child. This is specific to
@@ -210,7 +215,7 @@ discover much less vertical space than the same terminal near the centre.
 
 The vertical manager preserves the ordinary overlap feed but supplements it with
 one buildable-subsystem query through the complete world-height prism containing
-its source endpoint columns. Exact XY matching and no-endpoint-tunneling reduce
+its source endpoint columns. XY matching (within the 2 cm endpoint tolerance) and no-endpoint-tunneling reduce
 that broadphase result to physical candidates. The generated, real
 `AFGConveyorLiftHologram` remains authoritative for length and constructibility;
 candidate discovery itself imposes no height limit.
@@ -287,7 +292,7 @@ Finalization is transactional at the manager boundary:
 
 A coincident pair takes the direct path and creates no bridge actor, but it must
 follow the same discipline. Preview resolves and serializes a concrete direction
-for each connection. Final construction then rechecks exact geometry, verifies
+for each connection. Final construction then rechecks the geometry, verifies
 the blueprint Floor Hole continuation against its explicit buildable/connection
 remap, restores a blueprint attachment's persisted pre-`BeginPlay` direction,
 and rejects conflicting or partially reciprocal connection state. Both Floor

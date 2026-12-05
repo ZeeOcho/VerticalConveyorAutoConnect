@@ -4,6 +4,18 @@ All notable changes to this project will be documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Endpoint positions count as the same column or height within 2 cm instead
+  of Unreal's 1e-4 cm. Positions loaded from a save are single precision, so a
+  blueprint placed onto something built in an earlier session could find no
+  target, and stacked blueprints (up to 2.4 mm apart) connected only some of
+  their lifts. Found and fixed by benvrakas in Conveyor Lift Auto-Connect Plus
+  1.1.0 and 1.1.2.
+- Endpoint heights are no longer narrowed to single precision before they are
+  compared, which could misjudge level endpoints and intervening blockers far
+  from the map origin.
+
 ## [1.0.6] - 2026-11-21
 
 ### Fixed
