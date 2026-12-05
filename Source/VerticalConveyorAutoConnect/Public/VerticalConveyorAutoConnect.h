@@ -15,6 +15,16 @@ namespace VerticalConveyorAutoConnect
 			TEXT("VerticalConveyorAutoConnect.PreviewInvalidFloorSuppression"));
 		return Tag;
 	}
+
+	// Counts buildables that began or ended play in this world (including
+	// foundations and walls, which run BeginPlay before turning lightweight).
+	// A preview bridge whose validation was cached at an older count is
+	// revalidated, because the clearance it checked may have changed.
+	inline uint32& WorldChangeVersion()
+	{
+		static uint32 Version = 0;
+		return Version;
+	}
 }
 
 class FVerticalConveyorAutoConnectModule final : public IModuleInterface
@@ -31,4 +41,6 @@ private:
 	FDelegateHandle BlueprintSerializeConstructMessageHook;
 	FDelegateHandle ConstructHologramRequestHook;
 	FDelegateHandle ConveyorLiftValidationHook;
+	FDelegateHandle BuildableBeginPlayHook;
+	FDelegateHandle BuildableEndPlayHook;
 };

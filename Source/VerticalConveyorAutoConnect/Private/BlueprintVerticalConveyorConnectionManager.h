@@ -67,10 +67,6 @@ private:
 	// Upper bound for the endpoint count read from a construct message, so a
 	// corrupt message cannot make the receiver read an unbounded bit field.
 	static constexpr int32 MaxSerializedStates = 65536;
-	// How long an unchanged preview bridge reuses its last validation. Something
-	// built in the lift's path while the blueprint stands still is picked up
-	// within this time instead of only at construction.
-	static constexpr double PreviewBridgeCacheSeconds = 0.5;
 
 	struct FEndpointRef
 	{
@@ -158,10 +154,11 @@ private:
 		EFactoryConnectionDirection PreviewBridgeOutputLowerDirection =
 			EFactoryConnectionDirection::FCD_ANY;
 		bool PreviewBridgeSnapped = false;
-		// When the cached result was computed (FPlatformTime::Seconds()). The
-		// cache does not see the world change around a still hologram, so it
-		// expires after PreviewBridgeCacheSeconds.
-		double PreviewBridgeConfiguredSeconds = 0.0;
+		// VerticalConveyorAutoConnect::WorldChangeVersion() when the cached
+		// result was computed. Something built or removed anywhere since then
+		// (for example in the lift's path while the hologram stands still)
+		// invalidates the cache.
+		uint32 PreviewBridgeWorldVersion = 0;
 	};
 
 	struct FEndpointKey

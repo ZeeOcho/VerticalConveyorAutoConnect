@@ -21,8 +21,9 @@ All notable changes to this project will be documented here.
   1.1.6. Client and server must run the same mod version.
 - A preview lift no longer stays shown as connected after something is built in
   its path while the blueprint stands still (for example by another player).
-  The cached preview validation now expires after 0.5 s; before, the lift was
-  only rejected at construction and the player got no lift.
+  The cached preview validation is now dropped whenever a buildable begins or
+  ends play; before, the lift was only rejected at construction and the player
+  got no lift.
 - Candidates in one column are ordered by their exact distance. The 2 cm
   tolerance in that comparison made the order of near-equal candidates
   undefined.

@@ -145,8 +145,8 @@ Before a public release:
 ## Preview refresh
 
 - **PV1:** hold a blueprint still with a connected bridge preview, then have a
-  second player build a foundation through the lift's path. Within about half
-  a second the preview must stop showing that link.
+  second player build a foundation through the lift's path. The preview must
+  stop showing that link on the next update.
 
 ## Multiplayer construct message
 

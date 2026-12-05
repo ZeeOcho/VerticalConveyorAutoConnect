@@ -1738,8 +1738,11 @@ bool FBlueprintVerticalConveyorConnectionManager::ConfigurePreviewBridgeHologram
 	FConnectionState& state)
 {
 	// Reconfiguring a bridge rebuilds its lift mesh and clearance and reruns
-	// vanilla placement validation. While the blueprint and target do not move,
-	// every input is unchanged, so reuse the last successful result. Final
+	// vanilla placement validation. While the blueprint and target do not move
+	// and nothing in the world was built or removed, every input is unchanged,
+	// so reuse the last successful result. Only successes are cached: a removal
+	// can only make a rejected bridge valid, and rejected ones are revalidated
+	// every update anyway. Final
 	// construction always reconfigures (ConfigureBridgeHologram finalValidation).
 	const FEndpointRef blueprintEndpoint = GetBlueprintEndpoint(state, false);
 	const FEndpointRef targetEndpoint = GetTargetEndpoint(state);
@@ -1748,10 +1751,10 @@ bool FBlueprintVerticalConveyorConnectionManager::ConfigurePreviewBridgeHologram
 	const FTransform targetTransform =
 		GetEndpointWorldTransform(targetEndpoint);
 
-	const double nowSeconds = FPlatformTime::Seconds();
+	const uint32 worldVersion =
+		VerticalConveyorAutoConnect::WorldChangeVersion();
 	if (state.HasPreviewBridgeCache &&
-		nowSeconds - state.PreviewBridgeConfiguredSeconds <
-			PreviewBridgeCacheSeconds &&
+		state.PreviewBridgeWorldVersion == worldVersion &&
 		IsValid(state.BridgeHologram) &&
 		!state.BridgeHologram->IsDisabled() &&
 		state.PreviewBridgeHologram == state.BridgeHologram &&
@@ -1791,7 +1794,7 @@ bool FBlueprintVerticalConveyorConnectionManager::ConfigurePreviewBridgeHologram
 		state.PreviewBridgeSnapped = state.HasSnappedTarget;
 		state.PreviewBridgeBlueprintTransform = blueprintTransform;
 		state.PreviewBridgeTargetTransform = targetTransform;
-		state.PreviewBridgeConfiguredSeconds = nowSeconds;
+		state.PreviewBridgeWorldVersion = worldVersion;
 	}
 	return canConstruct;
 }
