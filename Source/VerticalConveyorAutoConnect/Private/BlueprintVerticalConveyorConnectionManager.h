@@ -63,10 +63,17 @@ public:
 	// them from the per-endpoint bits this manager sends.
 	static const TCHAR* BridgeChildNamePrefix;
 
+	// Largest placement request (SerializedHologramData) the game delivers to
+	// the server; a larger one is dropped silently. This is the engine's
+	// replicated-array memory limit (64 KiB), as measured in game by the fork:
+	// "246772 bits of the 65534 byte limit".
+	static constexpr int32 MaxConstructMessageBytes = 65534;
+
 private:
-	// Upper bound for the endpoint count read from a construct message, so a
-	// corrupt message cannot make the receiver read an unbounded bit field.
-	static constexpr int32 MaxSerializedStates = 65536;
+	// Upper bound for the endpoint count read from a construct message: one bit
+	// per endpoint cannot exceed the bits the whole message can hold. Bounds a
+	// corrupt count before the receiver reads that many bits.
+	static constexpr int32 MaxSerializedStates = MaxConstructMessageBytes * 8;
 
 	struct FEndpointRef
 	{

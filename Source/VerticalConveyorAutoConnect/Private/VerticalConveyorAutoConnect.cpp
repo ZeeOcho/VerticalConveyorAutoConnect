@@ -141,7 +141,8 @@ void FVerticalConveyorAutoConnectModule::StartupModule()
 		   FNetConstructionID /*id*/,
 		   FConstructHologramMessage message)
 		{
-			constexpr int32 maxBytes = 65534;
+			constexpr int32 maxBytes =
+				FBlueprintVerticalConveyorConnectionManager::MaxConstructMessageBytes;
 			if (message.SerializedHologramData.Num() > maxBytes)
 			{
 				UE_LOG(
