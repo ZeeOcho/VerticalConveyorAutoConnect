@@ -142,6 +142,12 @@ Before a public release:
 5. if server targets will be advertised, test the packaged Windows/Linux
    dedicated-server targets that will be enabled.
 
+## Preview refresh
+
+- **PR1:** hold a blueprint still with a connected bridge preview, then have a
+  second player build a foundation through the lift's path. Within about half
+  a second the preview must stop showing that link.
+
 ## Multiplayer construct message
 
 - **MP1:** as a client in host/client multiplayer, place a large blueprint

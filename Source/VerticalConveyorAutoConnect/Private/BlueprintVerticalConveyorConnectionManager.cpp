@@ -1748,7 +1748,10 @@ bool FBlueprintVerticalConveyorConnectionManager::ConfigurePreviewBridgeHologram
 	const FTransform targetTransform =
 		GetEndpointWorldTransform(targetEndpoint);
 
+	const double nowSeconds = FPlatformTime::Seconds();
 	if (state.HasPreviewBridgeCache &&
+		nowSeconds - state.PreviewBridgeConfiguredSeconds <
+			PreviewBridgeCacheSeconds &&
 		IsValid(state.BridgeHologram) &&
 		!state.BridgeHologram->IsDisabled() &&
 		state.PreviewBridgeHologram == state.BridgeHologram &&
@@ -1788,6 +1791,7 @@ bool FBlueprintVerticalConveyorConnectionManager::ConfigurePreviewBridgeHologram
 		state.PreviewBridgeSnapped = state.HasSnappedTarget;
 		state.PreviewBridgeBlueprintTransform = blueprintTransform;
 		state.PreviewBridgeTargetTransform = targetTransform;
+		state.PreviewBridgeConfiguredSeconds = nowSeconds;
 	}
 	return canConstruct;
 }
@@ -2051,9 +2055,10 @@ void FBlueprintVerticalConveyorConnectionManager::FindBestTarget(
 	physicalCandidates.Sort(
 		[](const FPhysicalCandidate& first, const FPhysicalCandidate& second)
 		{
-			if (!IsSameEndpointHeight(
-				first.VerticalDistance,
-				second.VerticalDistance))
+			// Order by the exact distance. A tolerance here would make the
+			// comparison intransitive (0 ~ 1.5 ~ 3 cm but 0 < 3 cm); the
+			// nearest-plane grouping below applies the tolerance instead.
+			if (first.VerticalDistance != second.VerticalDistance)
 			{
 				return first.VerticalDistance < second.VerticalDistance;
 			}
