@@ -33,8 +33,8 @@ thresholds. Numerical tolerances are limited to engine equality semantics or
 values supplied by vanilla/API data, with one measured exception: endpoint
 positions count as the same column or height within 2 cm
 (`EndpointPositionTolerance`). Positions loaded from a save are single
-precision, and stacked blueprints were measured up to 2.4 mm apart, so engine
-equality (1e-4 cm) silently dropped real seams. The value comes from Conveyor
+precision, and stacked blueprints were measured up to 2.4 mm apart, so the
+former near-exact comparison silently dropped real seams. The value comes from Conveyor
 Lift Auto-Connect Plus 1.1.2, where it was tested in game.
 
 The one intentional validation-context correction is suppression of transient

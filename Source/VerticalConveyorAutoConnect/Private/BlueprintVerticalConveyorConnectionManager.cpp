@@ -23,7 +23,7 @@ namespace
 	// Largest offset, in cm, between two endpoint positions that still count as
 	// the same column or the same height. Positions loaded from a save are single
 	// precision, and stacked blueprints were measured up to 2.4 mm apart, so
-	// engine equality (1e-4 cm) misses real seams. Ported from Conveyor Lift
+	// the former near-exact comparison (FMath::IsNearlyZero) missed real seams. Ported from Conveyor Lift
 	// Auto-Connect Plus 1.1.2 (benvrakas), where it was tested in game.
 	constexpr double EndpointPositionTolerance = 2.0;
 
@@ -376,7 +376,10 @@ void FBlueprintVerticalConveyorConnectionManager::GatherDiscoveryCandidates(
 	// through all source endpoint columns, then let exact XY matching, no-tunneling
 	// rules, and the real Conveyor Lift hologram decide which candidates are valid.
 	// WORLD_MAX is Unreal's world-coordinate bound, not a mod-defined lift range.
-	FBox queryBounds = sourceBounds;
+	// Widen by the endpoint position tolerance so a target offset by up to that
+	// much from a source column is still returned when the columns are a single
+	// line (all source endpoints share X or Y).
+	FBox queryBounds = sourceBounds.ExpandBy(EndpointPositionTolerance);
 	queryBounds.Min.Z = -WORLD_MAX;
 	queryBounds.Max.Z = WORLD_MAX;
 	TArray<AFGBuildable*> spatialCandidates;
