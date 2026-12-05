@@ -39,6 +39,9 @@ namespace
 	}
 }
 
+const TCHAR* FBlueprintVerticalConveyorConnectionManager::BridgeChildNamePrefix =
+	TEXT("VerticalConveyorAutoBridge_");
+
 FBlueprintVerticalConveyorConnectionManager::
 	FBlueprintVerticalConveyorConnectionManager(
 		AFGBlueprintHologram* blueprintHologram)
@@ -389,6 +392,30 @@ void FBlueprintVerticalConveyorConnectionManager::GatherDiscoveryCandidates(
 	for (AFGBuildable* buildable : spatialCandidates)
 	{
 		addCandidate(buildable);
+	}
+}
+
+void FBlueprintVerticalConveyorConnectionManager::GatherTargetEndpoints(
+	TArray<FTargetEndpointCandidate>& outTargetEndpoints) const
+{
+	outTargetEndpoints.Reset();
+
+	TArray<AFGBuildable*> discoveryBuildables;
+	GatherDiscoveryCandidates(discoveryBuildables);
+
+	TArray<FEndpointRef> buildableEndpoints;
+	for (AFGBuildable* buildable : discoveryBuildables)
+	{
+		buildableEndpoints.Reset();
+		GatherEndpoints(buildable, false, false, buildableEndpoints);
+		for (const FEndpointRef& endpoint : buildableEndpoints)
+		{
+			FTargetEndpointCandidate& candidate =
+				outTargetEndpoints.AddDefaulted_GetRef();
+			candidate.Endpoint = endpoint;
+			candidate.Location =
+				GetEndpointWorldTransform(endpoint).GetLocation();
+		}
 	}
 }
 
@@ -1293,7 +1320,8 @@ void FBlueprintVerticalConveyorConnectionManager::SpawnBridgeHologram(
 	// recipes from different packages with the same object name from aliasing.
 	const FString recipeIdentity = FMD5::HashAnsiString(*recipePath);
 	const FName childName(*FString::Printf(
-		TEXT("VerticalConveyorAutoBridge_%d_%s_%s"),
+		TEXT("%s%d_%s_%s"),
+		BridgeChildNamePrefix,
 		stateIndex,
 		*recipeName,
 		*recipeIdentity));
@@ -2237,25 +2265,9 @@ void FBlueprintVerticalConveyorConnectionManager::UpdateAutomaticConnections(
 			return !buildable.IsValid();
 		});
 
-	TArray<AFGBuildable*> discoveryBuildables;
-	GatherDiscoveryCandidates(discoveryBuildables);
-
 	// Gather world endpoints once for all states instead of once per state.
 	TArray<FTargetEndpointCandidate> targetEndpoints;
-	TArray<FEndpointRef> buildableEndpoints;
-	for (AFGBuildable* buildable : discoveryBuildables)
-	{
-		buildableEndpoints.Reset();
-		GatherEndpoints(buildable, false, false, buildableEndpoints);
-		for (const FEndpointRef& endpoint : buildableEndpoints)
-		{
-			FTargetEndpointCandidate& candidate =
-				targetEndpoints.AddDefaulted_GetRef();
-			candidate.Endpoint = endpoint;
-			candidate.Location =
-				GetEndpointWorldTransform(endpoint).GetLocation();
-		}
-	}
+	GatherTargetEndpoints(targetEndpoints);
 
 	TSet<FEndpointKey> claimedTargetEndpoints;
 	for (int32 stateIndex = 0; stateIndex < ConnectionStates.Num(); ++stateIndex)
@@ -2446,53 +2458,127 @@ void FBlueprintVerticalConveyorConnectionManager::SerializeConstructMessage(
 	FArchive& archive,
 	FNetConstructionID /*id*/)
 {
-	for (FConnectionState& state : ConnectionStates)
+	// A multiplayer client sends its placement to the server in one message of
+	// at most 64 KB, and the game silently drops a larger one. A large blueprint
+	// already fills most of it, so sending every endpoint's target and bridge as
+	// object paths pushed stacked blueprints over the limit. Send one bit per
+	// endpoint instead; the receiver repeats the seam search on its own world in
+	// PostConstructMessageDeserialization. Ported from Conveyor Lift
+	// Auto-Connect Plus 1.1.3 (benvrakas).
+	int32 stateCount = ConnectionStates.Num();
+	archive << stateCount;
+	if (stateCount < 0 || stateCount > MaxSerializedStates)
 	{
-		archive << state;
+		UE_LOG(
+			LogVerticalConveyorAutoConnect,
+			Error,
+			TEXT("VerticalConveyorAutoConnect: construct message has an invalid endpoint count %d; connecting none"),
+			stateCount);
+		for (FConnectionState& state : ConnectionStates)
+		{
+			state.ConnectOnConstruct = false;
+		}
+		archive.SetError();
+		return;
+	}
+
+	const bool countMatches = stateCount == ConnectionStates.Num();
+	if (!countMatches)
+	{
+		UE_LOG(
+			LogVerticalConveyorAutoConnect,
+			Error,
+			TEXT("VerticalConveyorAutoConnect: construct message has %d endpoints, the blueprint has %d; connecting none"),
+			stateCount,
+			ConnectionStates.Num());
+	}
+
+	// Every byte is read even on a mismatch, so the data after it stays aligned.
+	for (int32 first = 0; first < stateCount; first += 8)
+	{
+		uint8 bits = 0;
+		for (int32 bit = 0; bit < 8 && first + bit < stateCount && countMatches; ++bit)
+		{
+			const FConnectionState& state = ConnectionStates[first + bit];
+			if (state.IsValid && IsValid(state.TargetBuildable))
+			{
+				bits |= static_cast<uint8>(1 << bit);
+			}
+		}
+		archive << bits;
+		if (archive.IsLoading())
+		{
+			for (int32 bit = 0; bit < 8 && first + bit < stateCount && countMatches; ++bit)
+			{
+				ConnectionStates[first + bit].ConnectOnConstruct =
+					(bits & (1 << bit)) != 0;
+			}
+		}
+	}
+
+	if (archive.IsLoading() && !countMatches)
+	{
+		for (FConnectionState& state : ConnectionStates)
+		{
+			state.ConnectOnConstruct = false;
+		}
 	}
 }
 
 void FBlueprintVerticalConveyorConnectionManager::
 	PostConstructMessageDeserialization()
 {
+	// Rebuild the seams the placing player saw, in the same state order, so
+	// target claims resolve the same way they did in the preview. Only the
+	// states that connected in the preview claimed targets there, so skipping
+	// the others keeps the claims identical.
+	TArray<FTargetEndpointCandidate> targetEndpoints;
+	GatherTargetEndpoints(targetEndpoints);
+
+	TSet<FEndpointKey> claimedTargetEndpoints;
+	int32 requested = 0;
+	int32 rebuilt = 0;
 	for (int32 stateIndex = 0; stateIndex < ConnectionStates.Num(); ++stateIndex)
 	{
 		FConnectionState& state = ConnectionStates[stateIndex];
-		if (!IsValid(state.TargetBuildable))
+		state.HasSnappedTarget = false;
+		ClearTarget(state);
+		if (!state.ConnectOnConstruct)
 		{
-			state.IsValid = false;
 			DisableBridge(state);
 			continue;
 		}
 
-		const FEndpointRef blueprintEndpoint = GetBlueprintEndpoint(state, false);
-		const FEndpointRef targetEndpoint = GetTargetEndpoint(state);
-		const TSubclassOf<UFGRecipe> recipe =
-			ResolveLiftRecipe(blueprintEndpoint, targetEndpoint);
-		if (!recipe)
+		++requested;
+		FindBestTarget(
+			state,
+			stateIndex,
+			claimedTargetEndpoints,
+			targetEndpoints);
+		if (state.IsValid && IsValid(state.TargetBuildable))
 		{
-			state.IsValid = false;
-			DisableBridge(state);
-			continue;
-		}
-
-		if (state.CanDirectlyConnect)
-		{
-			state.LiftRecipe = recipe;
-			state.IsValid = true;
-			DisableBridge(state);
+			claimedTargetEndpoints.Add(MakeEndpointKey(GetTargetEndpoint(state)));
+			state.HasSnappedTarget = true;
+			++rebuilt;
 		}
 		else
 		{
-			state.IsValid =
-				EnsureBridgeRecipe(state, stateIndex, recipe) &&
-				ConfigureBridgeHologram(state, false, false);
-			if (!state.IsValid)
-			{
-				DisableBridge(state);
-			}
+			UE_LOG(
+				LogVerticalConveyorAutoConnect,
+				Warning,
+				TEXT("VerticalConveyorAutoConnect: state=%d source=%s connected in the preview but found no seam on construction"),
+				stateIndex,
+				*DescribeEndpoint(GetBlueprintEndpoint(state, false)));
 		}
 	}
+
+	UE_LOG(
+		LogVerticalConveyorAutoConnect,
+		Verbose,
+		TEXT("VerticalConveyorAutoConnect: construct message rebuilt %d of %d requested seams (%d world endpoints)"),
+		rebuilt,
+		requested,
+		targetEndpoints.Num());
 }
 
 bool FBlueprintVerticalConveyorConnectionManager::PrepareDirectConnectionPlan(

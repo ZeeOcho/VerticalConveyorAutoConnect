@@ -142,6 +142,17 @@ Before a public release:
 5. if server targets will be advertised, test the packaged Windows/Linux
    dedicated-server targets that will be enabled.
 
+## Multiplayer construct message
+
+- **MP1:** as a client in host/client multiplayer, place a large blueprint
+  stacked onto a copy of itself so that 20 or more lift seams connect. The
+  placement must happen, and every seam the preview showed must be built.
+- **MP2:** the client's `FactoryGame.log` must show no
+  `over the ... byte limit` Error. The host's log must show
+  `construct message rebuilt N of N requested seams` with equal numbers.
+- **MP3:** repeat MP1 with direct (coincident) seams and with attachment seams.
+- **MP4:** single-player and host placements must behave exactly as before.
+
 ## Finalization and persistence hardening
 
 With `LogVerticalConveyorAutoConnect=Verbose`, every successful generated bridge

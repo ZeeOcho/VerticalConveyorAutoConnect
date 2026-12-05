@@ -58,7 +58,16 @@ public:
 	virtual void PostConstructMessageDeserialization() override;
 	virtual void ResetAutomaticConnections() override;
 
+	// Start of every bridge child hologram name. The module leaves these
+	// children out of the blueprint's construct message; the receiver rebuilds
+	// them from the per-endpoint bits this manager sends.
+	static const TCHAR* BridgeChildNamePrefix;
+
 private:
+	// Upper bound for the endpoint count read from a construct message, so a
+	// corrupt message cannot make the receiver read an unbounded bit field.
+	static constexpr int32 MaxSerializedStates = 65536;
+
 	struct FEndpointRef
 	{
 		AFGBuildable* Buildable = nullptr;
@@ -120,6 +129,9 @@ private:
 		bool HasSnappedTarget = false;
 		bool CanDirectlyConnect = false;
 		bool IsValid = false;
+		// Set by the construct message: the placing player's preview connected
+		// this endpoint, so the receiver searches for its seam again.
+		bool ConnectOnConstruct = false;
 
 		// Inputs of the last successful preview ConfigureBridgeHologram call, so
 		// an unchanged bridge is not reconfigured and revalidated every frame.
@@ -142,65 +154,6 @@ private:
 		EFactoryConnectionDirection PreviewBridgeOutputLowerDirection =
 			EFactoryConnectionDirection::FCD_ANY;
 		bool PreviewBridgeSnapped = false;
-
-		friend FArchive& operator<<(FArchive& archive, FConnectionState& state)
-		{
-			// BlueprintSide is normally authored by the source endpoint, but for an
-			// attachment port it is geometry-derived and therefore part of the snapped
-			// state that must survive client/server construct-message transfer.
-			uint8 blueprintSide = static_cast<uint8>(state.BlueprintSide);
-			archive << blueprintSide;
-			if (archive.IsLoading())
-			{
-				state.BlueprintSide =
-					static_cast<EBlueprintVerticalEndpointSide>(blueprintSide);
-			}
-
-			archive << state.TargetBuildable;
-			archive << state.BridgeHologram;
-			archive << state.LiftRecipe;
-			archive << state.TargetConnectionName;
-
-			uint8 targetKind = static_cast<uint8>(state.TargetKind);
-			uint8 targetSide = static_cast<uint8>(state.TargetSide);
-			archive << targetKind;
-			archive << targetSide;
-			if (archive.IsLoading())
-			{
-				state.TargetKind =
-					static_cast<EBlueprintVerticalEndpointKind>(targetKind);
-				state.TargetSide =
-					static_cast<EBlueprintVerticalEndpointSide>(targetSide);
-			}
-
-			uint8 resolvedLowerDirection =
-				static_cast<uint8>(state.ResolvedLowerEndpointDirection);
-			archive << resolvedLowerDirection;
-			if (archive.IsLoading())
-			{
-				state.ResolvedLowerEndpointDirection =
-					static_cast<EFactoryConnectionDirection>(resolvedLowerDirection);
-			}
-
-			uint8 directBlueprintDirection =
-				static_cast<uint8>(state.DirectBlueprintConnectionDirection);
-			uint8 directTargetDirection =
-				static_cast<uint8>(state.DirectTargetConnectionDirection);
-			archive << directBlueprintDirection;
-			archive << directTargetDirection;
-			if (archive.IsLoading())
-			{
-				state.DirectBlueprintConnectionDirection =
-					static_cast<EFactoryConnectionDirection>(
-						directBlueprintDirection);
-				state.DirectTargetConnectionDirection =
-					static_cast<EFactoryConnectionDirection>(directTargetDirection);
-			}
-
-			archive << state.HasSnappedTarget;
-			archive << state.CanDirectlyConnect;
-			return archive;
-		}
 	};
 
 	struct FEndpointKey
@@ -382,6 +335,8 @@ private:
 		TArray<FEndpointRef>& outEndpoints) const;
 	void GatherDiscoveryCandidates(
 		TArray<AFGBuildable*>& outBuildables) const;
+	void GatherTargetEndpoints(
+		TArray<FTargetEndpointCandidate>& outTargetEndpoints) const;
 	bool IsEndpointOpen(const FEndpointRef& endpoint) const;
 	bool HasInterveningBlueprintEndpoint(
 		const FEndpointRef& sourceEndpoint,
