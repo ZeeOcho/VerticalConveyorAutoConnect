@@ -12,6 +12,13 @@ All notable changes to this project will be documented here.
   target, and stacked blueprints (up to 2.4 mm apart) connected only some of
   their lifts. Found and fixed by benvrakas in Conveyor Lift Auto-Connect Plus
   1.1.0 and 1.1.2.
+- Multiplayer: a client could not place a large blueprint with many lift
+  seams. The placement request went over the game's 64 KB limit and was
+  silently dropped. The construct message now carries one bit per endpoint,
+  the server repeats the seam search, and bridge previews are left out of the
+  message. An Error is logged when a placement request is over the limit.
+  Found and fixed by benvrakas in Conveyor Lift Auto-Connect Plus 1.1.1 to
+  1.1.6. Client and server must run the same mod version.
 - Endpoint heights are no longer narrowed to single precision before they are
   compared, which could misjudge level endpoints and intervening blockers far
   from the map origin.

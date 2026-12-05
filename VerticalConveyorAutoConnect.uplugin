@@ -1,8 +1,8 @@
 {
 	"FileVersion": 3,
 	"Version": 1,
-	"VersionName": "1.0.6",
-	"SemVersion": "1.0.6",
+	"VersionName": "1.1.0",
+	"SemVersion": "1.1.0",
 	"GameVersion": ">=520140",
 	"FriendlyName": "Vertical Conveyor Auto-Connect",
 	"Description": "Automatically connects compatible aligned vertical conveyor endpoints across blueprint boundaries with vanilla Conveyor Lifts.",

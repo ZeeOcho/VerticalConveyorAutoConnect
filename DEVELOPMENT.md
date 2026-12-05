@@ -312,18 +312,31 @@ intent before linking.
 
 ## Networking
 
-`FConnectionState::operator<<` serializes the snapped state required for
-construction:
+A multiplayer client sends a placement to the server in one construct message
+of at most 64 KB (the engine's replicated array limit), and the game drops a
+larger request without any message. A large blueprint's own data already fills
+most of it, so the mod keeps its share to a minimum:
 
-- geometry-derived blueprint side;
-- target buildable/kind/side/connection identity;
-- lift recipe;
-- normalized lower-endpoint direction;
-- preview-resolved blueprint/target directions for a direct connection;
-- snap/direct-connect state.
+- `SerializeConstructMessage()` writes the endpoint count and one bit per
+  endpoint: whether the placing player's preview connected it. No object
+  references, recipes or directions are sent.
+- The module hooks `AFGBlueprintHologram::SerializeConstructMessage` and leaves
+  the bridge child holograms (names starting with
+  `FBlueprintVerticalConveyorConnectionManager::BridgeChildNamePrefix`) out of
+  the message. The hooked body overrides an `IFGConstructionMessageInterface`
+  function, so SML passes the interface sub-object as `this`; the hook converts
+  it back through `void*` and `static_cast`.
+- `PostConstructMessageDeserialization()` repeats the seam search on the
+  receiver for the endpoints whose bit is set, in the same state order, so
+  target claims resolve as they did in the preview. A requested seam that the
+  receiver cannot find is logged as a Warning and not built.
+- If the receiver's endpoint count differs from the sender's, no seam is built
+  (Error log). Client and server must therefore run the same mod version.
+- A hook on `UFGBuildGunStateBuild::Server_ConstructHologram` logs an Error when
+  a placement request is over the limit, since the game itself says nothing.
 
-`PostConstructMessageDeserialization()` reconstructs the preview child from that
-state rather than searching for a new target.
+This design was developed and tested on a Linux dedicated server by benvrakas in
+Conveyor Lift Auto-Connect Plus 1.1.3 to 1.1.6.
 
 Before claiming multiplayer support, regression-test:
 
