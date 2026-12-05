@@ -21,10 +21,16 @@
 namespace
 {
 	// Largest offset, in cm, between two endpoint positions that still count as
-	// the same column or the same height. Positions loaded from a save are single
-	// precision, and stacked blueprints were measured up to 2.4 mm apart, so
-	// the former near-exact comparison (FMath::IsNearlyZero) missed real seams. Ported from Conveyor Lift
-	// Auto-Connect Plus 1.1.2 (benvrakas), where it was tested in game.
+	// the same column or the same height. This is an empirical value, not one
+	// derived from a game constant:
+	// - Some tolerance is technically required. Positions loaded from a save are
+	//   single precision, and stacked blueprints were measured up to 2.4 mm
+	//   apart, so the former near-exact comparison (FMath::IsNearlyZero) missed
+	//   real seams. The tolerance must stay above that measured offset.
+	// - 2 cm is the margin benvrakas chose and tested in game in Conveyor Lift
+	//   Auto-Connect Plus 1.1.2. A better value may turn up with more data.
+	// - It must stay far below the smallest gap between two distinct endpoints
+	//   in one column, so that separate endpoints never merge into one.
 	constexpr double EndpointPositionTolerance = 2.0;
 
 	bool IsSameEndpointColumn(const FVector& first, const FVector& second)
