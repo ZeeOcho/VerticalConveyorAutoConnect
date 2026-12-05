@@ -144,7 +144,7 @@ Before a public release:
 
 ## Preview refresh
 
-- **PR1:** hold a blueprint still with a connected bridge preview, then have a
+- **PV1:** hold a blueprint still with a connected bridge preview, then have a
   second player build a foundation through the lift's path. Within about half
   a second the preview must stop showing that link.
 
