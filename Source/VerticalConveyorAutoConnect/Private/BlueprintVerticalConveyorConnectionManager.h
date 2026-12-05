@@ -36,7 +36,7 @@ class FBlueprintVerticalConveyorConnectionManager final
 public:
 	explicit FBlueprintVerticalConveyorConnectionManager(
 		AFGBlueprintHologram* blueprintHologram);
-	virtual ~FBlueprintVerticalConveyorConnectionManager() override = default;
+	virtual ~FBlueprintVerticalConveyorConnectionManager() override;
 
 	virtual void RegisterNearbyActor(AActor* actor) override;
 	virtual void UnregisterNearbyActor(AActor* actor) override;
@@ -312,13 +312,13 @@ private:
 	TArray<FEndpointRef> BlueprintPhysicalEndpoints;
 	TSet<int32> LoggedSourceTunnelStates;
 	TArray<TWeakObjectPtr<AFGBuildable>> NearbyBuildables;
-	// Verbose timing of UpdateAutomaticConnections, logged every
-	// UpdateTimingLogInterval calls.
-	static constexpr int32 UpdateTimingLogInterval = 300;
+	// Verbose timing of UpdateAutomaticConnections, summarized once per
+	// preview session: when the blueprint is placed or its hologram goes away.
 	int32 UpdateTimingCount = 0;
 	double UpdateTimingTotalSeconds = 0.0;
 	double UpdateTimingMaxSeconds = 0.0;
 
+	void LogUpdateTiming();
 	static bool IsConveyorFloorHole(const AFGBuildablePassthrough* hole);
 	static bool TryGetAttachmentLiftPorts(
 		AFGBuildable* buildable,

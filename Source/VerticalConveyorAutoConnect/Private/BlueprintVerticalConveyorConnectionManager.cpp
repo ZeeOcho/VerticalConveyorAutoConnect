@@ -49,6 +49,31 @@ FBlueprintVerticalConveyorConnectionManager::
 {
 }
 
+FBlueprintVerticalConveyorConnectionManager::
+	~FBlueprintVerticalConveyorConnectionManager()
+{
+	LogUpdateTiming();
+}
+
+void FBlueprintVerticalConveyorConnectionManager::LogUpdateTiming()
+{
+	if (UpdateTimingCount == 0)
+	{
+		return;
+	}
+	UE_LOG(
+		LogVerticalConveyorAutoConnect,
+		Verbose,
+		TEXT("VerticalConveyorAutoConnect: update timing states=%d calls=%d avg=%.2f ms max=%.2f ms"),
+		ConnectionStates.Num(),
+		UpdateTimingCount,
+		UpdateTimingTotalSeconds * 1000.0 / UpdateTimingCount,
+		UpdateTimingMaxSeconds * 1000.0);
+	UpdateTimingCount = 0;
+	UpdateTimingTotalSeconds = 0.0;
+	UpdateTimingMaxSeconds = 0.0;
+}
+
 bool FBlueprintVerticalConveyorConnectionManager::IsConveyorFloorHole(
 	const AFGBuildablePassthrough* hole)
 {
@@ -2251,20 +2276,6 @@ void FBlueprintVerticalConveyorConnectionManager::UpdateAutomaticConnections(
 		++UpdateTimingCount;
 		UpdateTimingTotalSeconds += elapsedSeconds;
 		UpdateTimingMaxSeconds = FMath::Max(UpdateTimingMaxSeconds, elapsedSeconds);
-		if (UpdateTimingCount >= UpdateTimingLogInterval)
-		{
-			UE_LOG(
-				LogVerticalConveyorAutoConnect,
-				Verbose,
-				TEXT("VerticalConveyorAutoConnect: update timing states=%d calls=%d avg=%.2f ms max=%.2f ms"),
-				ConnectionStates.Num(),
-				UpdateTimingCount,
-				UpdateTimingTotalSeconds * 1000.0 / UpdateTimingCount,
-				UpdateTimingMaxSeconds * 1000.0);
-			UpdateTimingCount = 0;
-			UpdateTimingTotalSeconds = 0.0;
-			UpdateTimingMaxSeconds = 0.0;
-		}
 	};
 
 	NearbyBuildables.RemoveAllSwap(
@@ -4510,6 +4521,7 @@ void FBlueprintVerticalConveyorConnectionManager::Construct(
 	TArray<AFGBuildable*>& outConstructedBridgeBuildables,
 	FNetConstructionID netConstructionID)
 {
+	LogUpdateTiming();
 	UE_LOG(
 		LogVerticalConveyorAutoConnect,
 		Verbose,
