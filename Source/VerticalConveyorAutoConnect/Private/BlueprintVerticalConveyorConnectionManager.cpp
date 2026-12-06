@@ -55,6 +55,31 @@ FBlueprintVerticalConveyorConnectionManager::
 {
 }
 
+FBlueprintVerticalConveyorConnectionManager::
+	~FBlueprintVerticalConveyorConnectionManager()
+{
+	LogUpdateTiming();
+}
+
+void FBlueprintVerticalConveyorConnectionManager::LogUpdateTiming()
+{
+	if (UpdateTimingCount == 0)
+	{
+		return;
+	}
+	UE_LOG(
+		LogVerticalConveyorAutoConnect,
+		Verbose,
+		TEXT("VerticalConveyorAutoConnect: update timing states=%d calls=%d avg=%.2f ms max=%.2f ms"),
+		ConnectionStates.Num(),
+		UpdateTimingCount,
+		UpdateTimingTotalSeconds * 1000.0 / UpdateTimingCount,
+		UpdateTimingMaxSeconds * 1000.0);
+	UpdateTimingCount = 0;
+	UpdateTimingTotalSeconds = 0.0;
+	UpdateTimingMaxSeconds = 0.0;
+}
+
 bool FBlueprintVerticalConveyorConnectionManager::IsConveyorFloorHole(
 	const AFGBuildablePassthrough* hole)
 {
@@ -1744,8 +1769,11 @@ bool FBlueprintVerticalConveyorConnectionManager::ConfigurePreviewBridgeHologram
 	FConnectionState& state)
 {
 	// Reconfiguring a bridge rebuilds its lift mesh and clearance and reruns
-	// vanilla placement validation. While the blueprint and target do not move,
-	// every input is unchanged, so reuse the last successful result. Final
+	// vanilla placement validation. While the blueprint and target do not move
+	// and nothing in the world was built or removed, every input is unchanged,
+	// so reuse the last successful result. Only successes are cached: a removal
+	// can only make a rejected bridge valid, and rejected ones are revalidated
+	// every update anyway. Final
 	// construction always reconfigures (ConfigureBridgeHologram finalValidation).
 	const FEndpointRef blueprintEndpoint = GetBlueprintEndpoint(state, false);
 	const FEndpointRef targetEndpoint = GetTargetEndpoint(state);
@@ -1754,7 +1782,10 @@ bool FBlueprintVerticalConveyorConnectionManager::ConfigurePreviewBridgeHologram
 	const FTransform targetTransform =
 		GetEndpointWorldTransform(targetEndpoint);
 
+	const uint32 worldVersion =
+		VerticalConveyorAutoConnect::WorldChangeVersion();
 	if (state.HasPreviewBridgeCache &&
+		state.PreviewBridgeWorldVersion == worldVersion &&
 		IsValid(state.BridgeHologram) &&
 		!state.BridgeHologram->IsDisabled() &&
 		state.PreviewBridgeHologram == state.BridgeHologram &&
@@ -1794,6 +1825,7 @@ bool FBlueprintVerticalConveyorConnectionManager::ConfigurePreviewBridgeHologram
 		state.PreviewBridgeSnapped = state.HasSnappedTarget;
 		state.PreviewBridgeBlueprintTransform = blueprintTransform;
 		state.PreviewBridgeTargetTransform = targetTransform;
+		state.PreviewBridgeWorldVersion = worldVersion;
 	}
 	return canConstruct;
 }
@@ -2057,9 +2089,10 @@ void FBlueprintVerticalConveyorConnectionManager::FindBestTarget(
 	physicalCandidates.Sort(
 		[](const FPhysicalCandidate& first, const FPhysicalCandidate& second)
 		{
-			if (!IsSameEndpointHeight(
-				first.VerticalDistance,
-				second.VerticalDistance))
+			// Order by the exact distance. A tolerance here would make the
+			// comparison intransitive (0 ~ 1.5 ~ 3 cm but 0 < 3 cm); the
+			// nearest-plane grouping below applies the tolerance instead.
+			if (first.VerticalDistance != second.VerticalDistance)
 			{
 				return first.VerticalDistance < second.VerticalDistance;
 			}
@@ -2249,20 +2282,6 @@ void FBlueprintVerticalConveyorConnectionManager::UpdateAutomaticConnections(
 		++UpdateTimingCount;
 		UpdateTimingTotalSeconds += elapsedSeconds;
 		UpdateTimingMaxSeconds = FMath::Max(UpdateTimingMaxSeconds, elapsedSeconds);
-		if (UpdateTimingCount >= UpdateTimingLogInterval)
-		{
-			UE_LOG(
-				LogVerticalConveyorAutoConnect,
-				Verbose,
-				TEXT("VerticalConveyorAutoConnect: update timing states=%d calls=%d avg=%.2f ms max=%.2f ms"),
-				ConnectionStates.Num(),
-				UpdateTimingCount,
-				UpdateTimingTotalSeconds * 1000.0 / UpdateTimingCount,
-				UpdateTimingMaxSeconds * 1000.0);
-			UpdateTimingCount = 0;
-			UpdateTimingTotalSeconds = 0.0;
-			UpdateTimingMaxSeconds = 0.0;
-		}
 	};
 
 	NearbyBuildables.RemoveAllSwap(
@@ -4508,6 +4527,7 @@ void FBlueprintVerticalConveyorConnectionManager::Construct(
 	TArray<AFGBuildable*>& outConstructedBridgeBuildables,
 	FNetConstructionID netConstructionID)
 {
+	LogUpdateTiming();
 	UE_LOG(
 		LogVerticalConveyorAutoConnect,
 		Verbose,
