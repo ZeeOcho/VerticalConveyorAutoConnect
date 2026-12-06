@@ -313,7 +313,8 @@ private:
 	TSet<int32> LoggedSourceTunnelStates;
 	TArray<TWeakObjectPtr<AFGBuildable>> NearbyBuildables;
 	// Verbose timing of UpdateAutomaticConnections, summarized once per
-	// preview session: when the blueprint is placed or its hologram goes away.
+	// hologram: when it constructs or goes away. The preview hologram survives
+	// successive placements of the same blueprint, so one line can cover many.
 	int32 UpdateTimingCount = 0;
 	double UpdateTimingTotalSeconds = 0.0;
 	double UpdateTimingMaxSeconds = 0.0;

@@ -259,8 +259,9 @@ seams and check:
 
 1. `initialized <n> open vertical endpoints in <t> ms` stays near 0 ms;
 2. `construct end bridges=<n> in <t> ms` stays in the tens of milliseconds;
-3. `update timing states=<n> calls=<n> avg=<t> ms max=<t> ms` (logged once when the
-   blueprint is placed or put away) reports an average
+3. `update timing states=<n> calls=<n> avg=<t> ms max=<t> ms` (logged when the
+   preview hologram goes away, for example on switching blueprints; it can
+   cover several placements) reports an average
    of a few milliseconds or less while the preview is moved and held still.
 
 Holding the preview still must keep showing the same bridges; moving it by any
