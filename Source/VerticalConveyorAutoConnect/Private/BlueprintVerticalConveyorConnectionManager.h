@@ -318,6 +318,7 @@ private:
 	int32 UpdateTimingCount = 0;
 	double UpdateTimingTotalSeconds = 0.0;
 	double UpdateTimingMaxSeconds = 0.0;
+	int32 UpdateTimingMaxTargetEndpoints = 0;
 
 	void LogUpdateTiming();
 	static bool IsConveyorFloorHole(const AFGBuildablePassthrough* hole);

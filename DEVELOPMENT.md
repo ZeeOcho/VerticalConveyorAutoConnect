@@ -214,8 +214,10 @@ Using it alone therefore causes a terminal near the top of a tall blueprint to
 discover much less vertical space than the same terminal near the centre.
 
 The vertical manager preserves the ordinary overlap feed but supplements it with
-one buildable-subsystem query through the complete world-height prism containing
-its source endpoint columns. XY matching (within the 2 cm endpoint tolerance) and no-endpoint-tunneling reduce
+one buildable-subsystem query per distinct source endpoint column: a
+world-height prism as wide as the 2 cm endpoint tolerance. (One prism around all
+columns would also scan every column between them, which grows with the
+blueprint's footprint.) XY matching (within the 2 cm endpoint tolerance) and no-endpoint-tunneling reduce
 that broadphase result to physical candidates. The generated, real
 `AFGConveyorLiftHologram` remains authoritative for length and constructibility;
 candidate discovery itself imposes no height limit.

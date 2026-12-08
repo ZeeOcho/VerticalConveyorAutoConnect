@@ -8,6 +8,11 @@ All notable changes to this project will be documented here.
 
 - Packages are now also built for Windows and Linux dedicated servers
   (`Config/Alpakit.ini`). Multiplayer is still untested.
+- The search for targets queries each endpoint column separately instead of
+  one box around the whole blueprint, so the work no longer grows with the
+  blueprint's footprint. The server skips the search when a placement
+  connected nothing in the preview. The Verbose `update timing` line now also
+  reports the largest number of world endpoints searched.
 
 ### Fixed
 

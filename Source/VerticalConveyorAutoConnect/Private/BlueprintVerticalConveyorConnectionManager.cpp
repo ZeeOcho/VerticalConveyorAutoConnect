@@ -70,12 +70,14 @@ void FBlueprintVerticalConveyorConnectionManager::LogUpdateTiming()
 	UE_LOG(
 		LogVerticalConveyorAutoConnect,
 		Verbose,
-		TEXT("VerticalConveyorAutoConnect: update timing states=%d calls=%d avg=%.2f ms max=%.2f ms"),
+		TEXT("VerticalConveyorAutoConnect: update timing states=%d calls=%d avg=%.2f ms max=%.2f ms world endpoints max=%d"),
 		ConnectionStates.Num(),
 		UpdateTimingCount,
 		UpdateTimingTotalSeconds * 1000.0 / UpdateTimingCount,
-		UpdateTimingMaxSeconds * 1000.0);
+		UpdateTimingMaxSeconds * 1000.0,
+		UpdateTimingMaxTargetEndpoints);
 	UpdateTimingCount = 0;
+	UpdateTimingMaxTargetEndpoints = 0;
 	UpdateTimingTotalSeconds = 0.0;
 	UpdateTimingMaxSeconds = 0.0;
 }
@@ -388,8 +390,12 @@ void FBlueprintVerticalConveyorConnectionManager::GatherDiscoveryCandidates(
 		return;
 	}
 
-	FBox sourceBounds(ForceInit);
-	bool hasSource = false;
+	// One query per distinct source column. A single box around all source
+	// endpoints would also cover every column between them: a blueprint with
+	// endpoints in opposite corners queried its whole footprint through the full
+	// world height (a 4-endpoint blueprint scanned 1842 world endpoints in a
+	// test, against about 470 for a 63-endpoint one).
+	TArray<FVector> sourceColumns;
 	for (const FConnectionState& state : ConnectionStates)
 	{
 		const FEndpointRef endpoint = GetBlueprintEndpoint(state, false);
@@ -397,32 +403,45 @@ void FBlueprintVerticalConveyorConnectionManager::GatherDiscoveryCandidates(
 		{
 			continue;
 		}
-		sourceBounds += GetEndpointWorldTransform(endpoint).GetLocation();
-		hasSource = true;
-	}
-	if (!hasSource)
-	{
-		return;
+		const FVector location = GetEndpointWorldTransform(endpoint).GetLocation();
+		const bool knownColumn = sourceColumns.ContainsByPredicate(
+			[&location](const FVector& column)
+			{
+				return IsSameEndpointColumn(column, location);
+			});
+		if (!knownColumn)
+		{
+			sourceColumns.Add(location);
+		}
 	}
 
 	// The parent clearance detector is only vanilla's actor-discovery broadphase;
 	// it is not a semantic connection-distance rule. Query the world-height prism
-	// through all source endpoint columns, then let exact XY matching, no-tunneling
+	// through each source endpoint column, then let the column match, no-tunneling
 	// rules, and the real Conveyor Lift hologram decide which candidates are valid.
 	// WORLD_MAX is Unreal's world-coordinate bound, not a mod-defined lift range.
-	// Widen by the endpoint position tolerance so a target offset by up to that
-	// much from a source column is still returned when the columns are a single
-	// line (all source endpoints share X or Y).
-	FBox queryBounds = sourceBounds.ExpandBy(EndpointPositionTolerance);
-	queryBounds.Min.Z = -WORLD_MAX;
-	queryBounds.Max.Z = WORLD_MAX;
+	// Each prism is as wide as the endpoint position tolerance, so every target
+	// that FindBestTarget would accept for that column is returned.
 	TArray<AFGBuildable*> spatialCandidates;
-	buildableSubsystem->GetCollidingBuildablesInBoundingBox(
-		spatialCandidates,
-		queryBounds);
-	for (AFGBuildable* buildable : spatialCandidates)
+	for (const FVector& column : sourceColumns)
 	{
-		addCandidate(buildable);
+		const FBox queryBounds(
+			FVector(
+				column.X - EndpointPositionTolerance,
+				column.Y - EndpointPositionTolerance,
+				-WORLD_MAX),
+			FVector(
+				column.X + EndpointPositionTolerance,
+				column.Y + EndpointPositionTolerance,
+				WORLD_MAX));
+		spatialCandidates.Reset();
+		buildableSubsystem->GetCollidingBuildablesInBoundingBox(
+			spatialCandidates,
+			queryBounds);
+		for (AFGBuildable* buildable : spatialCandidates)
+		{
+			addCandidate(buildable);
+		}
 	}
 }
 
@@ -2293,6 +2312,8 @@ void FBlueprintVerticalConveyorConnectionManager::UpdateAutomaticConnections(
 	// Gather world endpoints once for all states instead of once per state.
 	TArray<FTargetEndpointCandidate> targetEndpoints;
 	GatherTargetEndpoints(targetEndpoints);
+	UpdateTimingMaxTargetEndpoints =
+		FMath::Max(UpdateTimingMaxTargetEndpoints, targetEndpoints.Num());
 
 	TSet<FEndpointKey> claimedTargetEndpoints;
 	for (int32 stateIndex = 0; stateIndex < ConnectionStates.Num(); ++stateIndex)
@@ -2557,8 +2578,13 @@ void FBlueprintVerticalConveyorConnectionManager::
 	// target claims resolve the same way they did in the preview. Only the
 	// states that connected in the preview claimed targets there, so skipping
 	// the others keeps the claims identical.
+	// A placement that connected nothing in the preview needs no world search.
 	TArray<FTargetEndpointCandidate> targetEndpoints;
-	GatherTargetEndpoints(targetEndpoints);
+	if (ConnectionStates.ContainsByPredicate(
+		[](const FConnectionState& state) { return state.ConnectOnConstruct; }))
+	{
+		GatherTargetEndpoints(targetEndpoints);
+	}
 
 	TSet<FEndpointKey> claimedTargetEndpoints;
 	int32 requested = 0;
