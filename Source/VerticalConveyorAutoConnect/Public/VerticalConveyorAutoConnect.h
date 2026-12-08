@@ -28,5 +28,7 @@ private:
 		AFGConveyorLiftHologram* hologram);
 
 	FDelegateHandle BlueprintBeginPlayHook;
+	FDelegateHandle BlueprintSerializeConstructMessageHook;
+	FDelegateHandle ConstructHologramRequestHook;
 	FDelegateHandle ConveyorLiftValidationHook;
 };

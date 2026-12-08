@@ -71,10 +71,14 @@ Alpakit Release can package:
 - Windows dedicated server;
 - Linux dedicated server.
 
-For 1.0.0, enable the **Windows client** target. Do not advertise dedicated
-server targets as supported because they have not been tested. If you later add
-dedicated-server support, test and enable the corresponding target(s) in that
-release.
+`Config/Alpakit.ini` enables all three targets, so every release zip contains
+Windows client, Windows Server and Linux Server builds. The server builds are
+tested locally on a Windows dedicated server and a Linux (WSL2) dedicated
+server, with Alpakit Dev copying to both.
+
+Shipping the server builds is not the same as advertising support: keep the
+multiplayer/dedicated-server disclaimer until a release has passed the
+multiplayer checks in `TESTING.md` on both servers.
 
 The final upload file is the combined `VerticalConveyorAutoConnect.zip`
 produced by Alpakit Release.
