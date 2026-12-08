@@ -344,7 +344,7 @@ Before claiming multiplayer support, regression-test:
 - client-originated blueprint placement;
 - save/reload;
 - Windows dedicated server;
-- Linux dedicated server if that release target is enabled.
+- Linux dedicated server (both server targets are enabled in `Config/Alpakit.ini`).
 
 ## Building from source
 

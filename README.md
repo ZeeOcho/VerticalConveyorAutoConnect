@@ -138,9 +138,9 @@ and avoids custom replicated actors or RPCs, so the architecture is intended to
 be multiplayer-compatible. However, no host/client or dedicated-server test has
 been performed. Users should therefore treat multiplayer behavior as unverified.
 
-By default, SML requires the same mod version on both sides. Dedicated-server
-release targets should not be advertised as supported unless they are tested in
-a future release.
+By default, SML requires the same mod version on both sides. Packages are built
+for Windows, Windows dedicated server and Linux dedicated server, so a server can
+install the mod; that does not make server use tested or supported yet.
 
 ## Troubleshooting
 
