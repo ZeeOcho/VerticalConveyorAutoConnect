@@ -61,12 +61,26 @@ FBlueprintVerticalConveyorConnectionManager::
 	LogUpdateTiming();
 }
 
+void FBlueprintVerticalConveyorConnectionManager::FUpdateTimingParts::Add(
+	const FUpdateTimingParts& other)
+{
+	SearchSeconds += other.SearchSeconds;
+	Spawns += other.Spawns;
+	SpawnSeconds += other.SpawnSeconds;
+	CacheHits += other.CacheHits;
+	Rebuilds += other.Rebuilds;
+	RebuildSeconds += other.RebuildSeconds;
+	CheckSeconds += other.CheckSeconds;
+}
+
 void FBlueprintVerticalConveyorConnectionManager::LogUpdateTiming()
 {
 	if (UpdateTimingCount == 0)
 	{
 		return;
 	}
+	const FUpdateTimingParts& total = UpdateTimingTotal;
+	const FUpdateTimingParts& slowest = UpdateTimingSlowest;
 	UE_LOG(
 		LogVerticalConveyorAutoConnect,
 		Verbose,
@@ -76,10 +90,37 @@ void FBlueprintVerticalConveyorConnectionManager::LogUpdateTiming()
 		UpdateTimingTotalSeconds * 1000.0 / UpdateTimingCount,
 		UpdateTimingMaxSeconds * 1000.0,
 		UpdateTimingMaxTargetEndpoints);
+	// Where the time went. A rebuild reconfigures one preview lift (move,
+	// reshape, clearance, vanilla placement checks); a cache hit skips it.
+	UE_LOG(
+		LogVerticalConveyorAutoConnect,
+		Verbose,
+		TEXT("VerticalConveyorAutoConnect: update timing parts search=%.1f ms spawns=%d in %.1f ms rebuilds=%d in %.1f ms (checks %.1f ms) cache hits=%d"),
+		total.SearchSeconds * 1000.0,
+		total.Spawns,
+		total.SpawnSeconds * 1000.0,
+		total.Rebuilds,
+		total.RebuildSeconds * 1000.0,
+		total.CheckSeconds * 1000.0,
+		total.CacheHits);
+	UE_LOG(
+		LogVerticalConveyorAutoConnect,
+		Verbose,
+		TEXT("VerticalConveyorAutoConnect: update timing slowest=%.1f ms search=%.1f ms spawns=%d in %.1f ms rebuilds=%d in %.1f ms (checks %.1f ms) cache hits=%d"),
+		UpdateTimingMaxSeconds * 1000.0,
+		slowest.SearchSeconds * 1000.0,
+		slowest.Spawns,
+		slowest.SpawnSeconds * 1000.0,
+		slowest.Rebuilds,
+		slowest.RebuildSeconds * 1000.0,
+		slowest.CheckSeconds * 1000.0,
+		slowest.CacheHits);
 	UpdateTimingCount = 0;
 	UpdateTimingMaxTargetEndpoints = 0;
 	UpdateTimingTotalSeconds = 0.0;
 	UpdateTimingMaxSeconds = 0.0;
+	UpdateTimingTotal = FUpdateTimingParts();
+	UpdateTimingSlowest = FUpdateTimingParts();
 }
 
 bool FBlueprintVerticalConveyorConnectionManager::IsConveyorFloorHole(
@@ -1446,7 +1487,11 @@ bool FBlueprintVerticalConveyorConnectionManager::EnsureBridgeRecipe(
 	if (state.LiftRecipe != recipe || !IsValid(state.BridgeHologram))
 	{
 		state.LiftRecipe = recipe;
+		const double spawnStartSeconds = FPlatformTime::Seconds();
 		SpawnBridgeHologram(state, stateIndex);
+		++UpdateTimingCurrent.Spawns;
+		UpdateTimingCurrent.SpawnSeconds +=
+			FPlatformTime::Seconds() - spawnStartSeconds;
 	}
 	return IsValid(state.BridgeHologram);
 }
@@ -1707,12 +1752,18 @@ bool FBlueprintVerticalConveyorConnectionManager::ConfigureBridgeHologram(
 	}
 
 	bridge->OnRep_ArrowDirection();
+	const double checkStartSeconds = FPlatformTime::Seconds();
 	bridge->UpdateClearance();
 	if (!finalValidation)
 	{
 		bridge->CheckBlueprintCommingling();
 	}
 	bridge->CheckValidPlacement();
+	if (!finalValidation)
+	{
+		UpdateTimingCurrent.CheckSeconds +=
+			FPlatformTime::Seconds() - checkStartSeconds;
+	}
 
 	TArray<TSubclassOf<UFGConstructDisqualifier>> disqualifiers;
 	bridge->GetConstructDisqualifiers(disqualifiers);
@@ -1822,12 +1873,17 @@ bool FBlueprintVerticalConveyorConnectionManager::ConfigurePreviewBridgeHologram
 	{
 		state.ResolvedLowerEndpointDirection =
 			state.PreviewBridgeOutputLowerDirection;
+		++UpdateTimingCurrent.CacheHits;
 		return true;
 	}
 
 	const EFactoryConnectionDirection inputLowerDirection =
 		state.ResolvedLowerEndpointDirection;
+	const double rebuildStartSeconds = FPlatformTime::Seconds();
 	const bool canConstruct = ConfigureBridgeHologram(state, false, false);
+	++UpdateTimingCurrent.Rebuilds;
+	UpdateTimingCurrent.RebuildSeconds +=
+		FPlatformTime::Seconds() - rebuildStartSeconds;
 	state.HasPreviewBridgeCache = canConstruct;
 	if (canConstruct)
 	{
@@ -2317,12 +2373,18 @@ void FBlueprintVerticalConveyorConnectionManager::UpdateAutomaticConnections(
 	bool& outPlaySnapEffects)
 {
 	const double startSeconds = FPlatformTime::Seconds();
+	UpdateTimingCurrent = FUpdateTimingParts();
 	ON_SCOPE_EXIT
 	{
 		const double elapsedSeconds = FPlatformTime::Seconds() - startSeconds;
 		++UpdateTimingCount;
 		UpdateTimingTotalSeconds += elapsedSeconds;
-		UpdateTimingMaxSeconds = FMath::Max(UpdateTimingMaxSeconds, elapsedSeconds);
+		UpdateTimingTotal.Add(UpdateTimingCurrent);
+		if (elapsedSeconds > UpdateTimingMaxSeconds)
+		{
+			UpdateTimingMaxSeconds = elapsedSeconds;
+			UpdateTimingSlowest = UpdateTimingCurrent;
+		}
 	};
 
 	NearbyBuildables.RemoveAllSwap(
@@ -2333,7 +2395,10 @@ void FBlueprintVerticalConveyorConnectionManager::UpdateAutomaticConnections(
 
 	// Gather world endpoints once for all states instead of once per state.
 	TArray<FTargetEndpointCandidate> targetEndpoints;
+	const double searchStartSeconds = FPlatformTime::Seconds();
 	GatherTargetEndpoints(targetEndpoints);
+	UpdateTimingCurrent.SearchSeconds =
+		FPlatformTime::Seconds() - searchStartSeconds;
 	UpdateTimingMaxTargetEndpoints =
 		FMath::Max(UpdateTimingMaxTargetEndpoints, targetEndpoints.Num());
 

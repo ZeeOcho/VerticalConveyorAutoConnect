@@ -263,6 +263,12 @@ seams and check:
    preview hologram goes away, for example on switching blueprints; it can
    cover several placements) reports an average
    of a few milliseconds or less while the preview is moved and held still.
+   It is followed by two lines that split the time: `update timing parts`
+   (totals over all calls) and `update timing slowest` (the slowest single
+   update). `search` is the target search, `spawns` creates preview lifts,
+   `rebuilds` reconfigures preview lifts whose inputs changed (of which
+   `checks` is clearance plus vanilla placement validation), and `cache hits`
+   are preview lifts that needed no rebuild.
 
 Holding the preview still must keep showing the same bridges; moving it by any
 amount must re-evaluate them, and the final placement must still reject a seam

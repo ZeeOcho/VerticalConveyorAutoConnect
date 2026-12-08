@@ -315,10 +315,27 @@ private:
 	// Verbose timing of UpdateAutomaticConnections, summarized once per
 	// hologram: when it constructs or goes away. The preview hologram survives
 	// successive placements of the same blueprint, so one line can cover many.
+	// The parts of one update, so the summary can say where the time went.
+	struct FUpdateTimingParts
+	{
+		double SearchSeconds = 0.0;
+		int32 Spawns = 0;
+		double SpawnSeconds = 0.0;
+		int32 CacheHits = 0;
+		int32 Rebuilds = 0;
+		double RebuildSeconds = 0.0;
+		// Part of RebuildSeconds: clearance and vanilla placement checks.
+		double CheckSeconds = 0.0;
+
+		void Add(const FUpdateTimingParts& other);
+	};
 	int32 UpdateTimingCount = 0;
 	double UpdateTimingTotalSeconds = 0.0;
 	double UpdateTimingMaxSeconds = 0.0;
 	int32 UpdateTimingMaxTargetEndpoints = 0;
+	FUpdateTimingParts UpdateTimingCurrent;
+	FUpdateTimingParts UpdateTimingTotal;
+	FUpdateTimingParts UpdateTimingSlowest;
 
 	void LogUpdateTiming();
 	static bool IsConveyorFloorHole(const AFGBuildablePassthrough* hole);
