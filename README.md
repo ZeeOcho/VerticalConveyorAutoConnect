@@ -75,7 +75,9 @@ validation.
 - Soft-clearance/yellow placements remain constructible when vanilla allows them.
 - Hard-invalid placements are rejected when vanilla rejects them.
 - The mod does not add guessed maximum heights, distances, clearance rules, or
-  angular tolerances.
+  angular tolerances. The only tolerance it adds is 2 cm for deciding that two
+  endpoints are in the same column or at the same height, because positions
+  loaded from a save are single precision.
 
 Initial target discovery examines the complete vertical column through each
 open endpoint. This is only candidate discovery: every bridge is still configured

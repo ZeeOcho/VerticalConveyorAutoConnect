@@ -18,6 +18,33 @@
 #include "Misc/SecureHash.h"
 #include "TimerManager.h"
 
+namespace
+{
+	// Largest offset, in cm, between two endpoint positions that still count as
+	// the same column or the same height. This is an empirical value, not one
+	// derived from a game constant:
+	// - Some tolerance is technically required. Positions loaded from a save are
+	//   single precision, and stacked blueprints were measured up to 2.4 mm
+	//   apart, so the former near-exact comparison (FMath::IsNearlyZero) missed
+	//   real seams. The tolerance must stay above that measured offset.
+	// - 2 cm is the margin benvrakas chose and tested in game in Conveyor Lift
+	//   Auto-Connect Plus 1.1.2. A better value may turn up with more data.
+	// - It must stay far below the smallest gap between two distinct endpoints
+	//   in one column, so that separate endpoints never merge into one.
+	constexpr double EndpointPositionTolerance = 2.0;
+
+	bool IsSameEndpointColumn(const FVector& first, const FVector& second)
+	{
+		return FMath::Abs(first.X - second.X) <= EndpointPositionTolerance &&
+			FMath::Abs(first.Y - second.Y) <= EndpointPositionTolerance;
+	}
+
+	bool IsSameEndpointHeight(double first, double second)
+	{
+		return FMath::Abs(first - second) <= EndpointPositionTolerance;
+	}
+}
+
 FBlueprintVerticalConveyorConnectionManager::
 	FBlueprintVerticalConveyorConnectionManager(
 		AFGBlueprintHologram* blueprintHologram)
@@ -355,7 +382,10 @@ void FBlueprintVerticalConveyorConnectionManager::GatherDiscoveryCandidates(
 	// through all source endpoint columns, then let exact XY matching, no-tunneling
 	// rules, and the real Conveyor Lift hologram decide which candidates are valid.
 	// WORLD_MAX is Unreal's world-coordinate bound, not a mod-defined lift range.
-	FBox queryBounds = sourceBounds;
+	// Widen by the endpoint position tolerance so a target offset by up to that
+	// much from a source column is still returned when the columns are a single
+	// line (all source endpoints share X or Y).
+	FBox queryBounds = sourceBounds.ExpandBy(EndpointPositionTolerance);
 	queryBounds.Min.Z = -WORLD_MAX;
 	queryBounds.Max.Z = WORLD_MAX;
 	TArray<AFGBuildable*> spatialCandidates;
@@ -401,8 +431,8 @@ bool FBlueprintVerticalConveyorConnectionManager::HasInterveningBlueprintEndpoin
 	const FVector targetLocation =
 		GetEndpointWorldTransform(targetEndpoint).GetLocation();
 
-	const float minZ = FMath::Min(sourceLocation.Z, targetLocation.Z);
-	const float maxZ = FMath::Max(sourceLocation.Z, targetLocation.Z);
+	const double minZ = FMath::Min(sourceLocation.Z, targetLocation.Z);
+	const double maxZ = FMath::Max(sourceLocation.Z, targetLocation.Z);
 	if (!(minZ < maxZ))
 	{
 		return false;
@@ -424,18 +454,15 @@ bool FBlueprintVerticalConveyorConnectionManager::HasInterveningBlueprintEndpoin
 		const FVector blockerLocation =
 			GetEndpointWorldTransform(blocker).GetLocation();
 
-		// Same-column means semantic equality in X/Y. Use Unreal's numerical
-		// equality primitive; do not introduce a mod-defined spatial tolerance.
-		if (!FMath::IsNearlyZero(blockerLocation.X - sourceLocation.X) ||
-			!FMath::IsNearlyZero(blockerLocation.Y - sourceLocation.Y))
+		if (!IsSameEndpointColumn(blockerLocation, sourceLocation))
 		{
 			continue;
 		}
 
-		// Only a STRICTLY intervening endpoint blocks. The source's opposite side
-		// and sibling attachment port occupy the same Z plane and therefore do not
-		// self-block.
-		if (blockerLocation.Z > minZ && blockerLocation.Z < maxZ)
+		// Only a STRICTLY intervening endpoint blocks. An endpoint level with the
+		// source or the target (within the position tolerance) is not between them.
+		if (blockerLocation.Z > minZ + EndpointPositionTolerance &&
+			blockerLocation.Z < maxZ - EndpointPositionTolerance)
 		{
 			if (outBlockingEndpoint)
 			{
@@ -1105,8 +1132,8 @@ bool FBlueprintVerticalConveyorConnectionManager::ResolveLowerEndpointDirection(
 	FEndpointRef& outLower,
 	FEndpointRef& outUpper) const
 {
-	const float firstZ = GetEndpointWorldTransform(first).GetLocation().Z;
-	const float secondZ = GetEndpointWorldTransform(second).GetLocation().Z;
+	const double firstZ = GetEndpointWorldTransform(first).GetLocation().Z;
+	const double secondZ = GetEndpointWorldTransform(second).GetLocation().Z;
 	if (firstZ <= secondZ)
 	{
 		outLower = first;
@@ -1386,9 +1413,9 @@ bool FBlueprintVerticalConveyorConnectionManager::ConfigureBridgeHologram(
 		 lowerEndpointDirection == EFactoryConnectionDirection::FCD_OUTPUT);
 	if (hasLockedTransportDirection)
 	{
-		const float blueprintZ =
+		const double blueprintZ =
 			GetEndpointWorldTransform(blueprintEndpoint).GetLocation().Z;
-		const float targetZ =
+		const double targetZ =
 			GetEndpointWorldTransform(targetEndpoint).GetLocation().Z;
 		if (blueprintZ <= targetZ)
 		{
@@ -1779,11 +1806,11 @@ bool FBlueprintVerticalConveyorConnectionManager::IsAttachmentPortForSpan(
 		return true;
 	}
 
-	const float attachmentZ =
+	const double attachmentZ =
 		GetEndpointWorldTransform(attachmentEndpoint).GetLocation().Z;
-	const float otherZ =
+	const double otherZ =
 		GetEndpointWorldTransform(otherEndpoint).GetLocation().Z;
-	if (FMath::IsNearlyEqual(attachmentZ, otherZ))
+	if (IsSameEndpointHeight(attachmentZ, otherZ))
 	{
 		return true;
 	}
@@ -1808,9 +1835,9 @@ void FBlueprintVerticalConveyorConnectionManager::NormalizeAttachmentFacingSides
 	FEndpointRef& first,
 	FEndpointRef& second) const
 {
-	const float firstZ = GetEndpointWorldTransform(first).GetLocation().Z;
-	const float secondZ = GetEndpointWorldTransform(second).GetLocation().Z;
-	if (FMath::IsNearlyEqual(firstZ, secondZ))
+	const double firstZ = GetEndpointWorldTransform(first).GetLocation().Z;
+	const double secondZ = GetEndpointWorldTransform(second).GetLocation().Z;
+	if (IsSameEndpointHeight(firstZ, secondZ))
 	{
 		return;
 	}
@@ -1846,17 +1873,16 @@ bool FBlueprintVerticalConveyorConnectionManager::IsGeometricallyCompatible(
 		GetEndpointWorldTransform(targetEndpoint).GetLocation();
 	const FVector delta = targetLocation - blueprintLocation;
 
-	// These endpoints are required to occupy the same physical XY column.
-	// Use Unreal's own numerical-equality semantics only; do not widen this into
-	// a mod-defined snapping radius.
-	if (!FMath::IsNearlyZero(delta.X) ||
-		!FMath::IsNearlyZero(delta.Y))
+	// These endpoints are required to occupy the same physical XY column, within
+	// the endpoint position tolerance (single-precision saved positions).
+	if (!IsSameEndpointColumn(blueprintLocation, targetLocation))
 	{
 		return false;
 	}
 
 	outVerticalDistance = FMath::Abs(delta.Z);
-	outCanDirectlyConnect = delta.IsNearlyZero();
+	outCanDirectlyConnect =
+		IsSameEndpointHeight(blueprintLocation.Z, targetLocation.Z);
 	if (outCanDirectlyConnect)
 	{
 		const FVector firstNormal =
@@ -1934,8 +1960,7 @@ void FBlueprintVerticalConveyorConnectionManager::FindBestTarget(
 		// Same XY-column test IsGeometricallyCompatible applies below. Endpoint
 		// locations do not depend on Side, so the facing normalization cannot
 		// change its outcome; testing it first skips other columns cheaply.
-		if (!FMath::IsNearlyZero(targetCandidate.Location.X - blueprintLocation.X) ||
-			!FMath::IsNearlyZero(targetCandidate.Location.Y - blueprintLocation.Y))
+		if (!IsSameEndpointColumn(targetCandidate.Location, blueprintLocation))
 		{
 			continue;
 		}
@@ -2004,7 +2029,7 @@ void FBlueprintVerticalConveyorConnectionManager::FindBestTarget(
 	physicalCandidates.Sort(
 		[](const FPhysicalCandidate& first, const FPhysicalCandidate& second)
 		{
-			if (!FMath::IsNearlyEqual(
+			if (!IsSameEndpointHeight(
 				first.VerticalDistance,
 				second.VerticalDistance))
 			{
@@ -2044,7 +2069,7 @@ void FBlueprintVerticalConveyorConnectionManager::FindBestTarget(
 	const float nearestDistance = physicalCandidates[0].VerticalDistance;
 	for (const FPhysicalCandidate& physical : physicalCandidates)
 	{
-		if (!FMath::IsNearlyEqual(
+		if (!IsSameEndpointHeight(
 			physical.VerticalDistance,
 			nearestDistance))
 		{
