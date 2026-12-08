@@ -61,23 +61,69 @@ FBlueprintVerticalConveyorConnectionManager::
 	LogUpdateTiming();
 }
 
+void FBlueprintVerticalConveyorConnectionManager::FUpdateTimingParts::Add(
+	const FUpdateTimingParts& other)
+{
+	SearchSeconds += other.SearchSeconds;
+	MatchSeconds += other.MatchSeconds;
+	Spawns += other.Spawns;
+	SpawnSeconds += other.SpawnSeconds;
+	CacheHits += other.CacheHits;
+	Rebuilds += other.Rebuilds;
+	RebuildSeconds += other.RebuildSeconds;
+	CheckSeconds += other.CheckSeconds;
+}
+
 void FBlueprintVerticalConveyorConnectionManager::LogUpdateTiming()
 {
 	if (UpdateTimingCount == 0)
 	{
 		return;
 	}
+	const FUpdateTimingParts& total = UpdateTimingTotal;
+	const FUpdateTimingParts& slowest = UpdateTimingSlowest;
 	UE_LOG(
 		LogVerticalConveyorAutoConnect,
 		Verbose,
-		TEXT("VerticalConveyorAutoConnect: update timing states=%d calls=%d avg=%.2f ms max=%.2f ms"),
+		TEXT("VerticalConveyorAutoConnect: update timing states=%d calls=%d avg=%.2f ms max=%.2f ms world endpoints max=%d"),
 		ConnectionStates.Num(),
 		UpdateTimingCount,
 		UpdateTimingTotalSeconds * 1000.0 / UpdateTimingCount,
-		UpdateTimingMaxSeconds * 1000.0);
+		UpdateTimingMaxSeconds * 1000.0,
+		UpdateTimingMaxTargetEndpoints);
+	// Where the time went. A rebuild reconfigures one preview lift (move,
+	// reshape, clearance, vanilla placement checks); a cache hit skips it.
+	UE_LOG(
+		LogVerticalConveyorAutoConnect,
+		Verbose,
+		TEXT("VerticalConveyorAutoConnect: update timing parts search=%.1f ms match=%.1f ms spawns=%d in %.1f ms rebuilds=%d in %.1f ms (checks %.1f ms) cache hits=%d"),
+		total.SearchSeconds * 1000.0,
+		(total.MatchSeconds - total.SpawnSeconds - total.RebuildSeconds) * 1000.0,
+		total.Spawns,
+		total.SpawnSeconds * 1000.0,
+		total.Rebuilds,
+		total.RebuildSeconds * 1000.0,
+		total.CheckSeconds * 1000.0,
+		total.CacheHits);
+	UE_LOG(
+		LogVerticalConveyorAutoConnect,
+		Verbose,
+		TEXT("VerticalConveyorAutoConnect: update timing slowest=%.1f ms search=%.1f ms match=%.1f ms spawns=%d in %.1f ms rebuilds=%d in %.1f ms (checks %.1f ms) cache hits=%d"),
+		UpdateTimingMaxSeconds * 1000.0,
+		slowest.SearchSeconds * 1000.0,
+		(slowest.MatchSeconds - slowest.SpawnSeconds - slowest.RebuildSeconds) * 1000.0,
+		slowest.Spawns,
+		slowest.SpawnSeconds * 1000.0,
+		slowest.Rebuilds,
+		slowest.RebuildSeconds * 1000.0,
+		slowest.CheckSeconds * 1000.0,
+		slowest.CacheHits);
 	UpdateTimingCount = 0;
+	UpdateTimingMaxTargetEndpoints = 0;
 	UpdateTimingTotalSeconds = 0.0;
 	UpdateTimingMaxSeconds = 0.0;
+	UpdateTimingTotal = FUpdateTimingParts();
+	UpdateTimingSlowest = FUpdateTimingParts();
 }
 
 bool FBlueprintVerticalConveyorConnectionManager::IsConveyorFloorHole(
@@ -388,8 +434,12 @@ void FBlueprintVerticalConveyorConnectionManager::GatherDiscoveryCandidates(
 		return;
 	}
 
-	FBox sourceBounds(ForceInit);
-	bool hasSource = false;
+	// One query per distinct source column. A single box around all source
+	// endpoints would also cover every column between them: a blueprint with
+	// endpoints in opposite corners queried its whole footprint through the full
+	// world height (a 4-endpoint blueprint scanned 1842 world endpoints in a
+	// test, against about 470 for a 63-endpoint one).
+	TArray<FVector> sourceColumns;
 	for (const FConnectionState& state : ConnectionStates)
 	{
 		const FEndpointRef endpoint = GetBlueprintEndpoint(state, false);
@@ -397,32 +447,45 @@ void FBlueprintVerticalConveyorConnectionManager::GatherDiscoveryCandidates(
 		{
 			continue;
 		}
-		sourceBounds += GetEndpointWorldTransform(endpoint).GetLocation();
-		hasSource = true;
-	}
-	if (!hasSource)
-	{
-		return;
+		const FVector location = GetEndpointWorldTransform(endpoint).GetLocation();
+		const bool knownColumn = sourceColumns.ContainsByPredicate(
+			[&location](const FVector& column)
+			{
+				return IsSameEndpointColumn(column, location);
+			});
+		if (!knownColumn)
+		{
+			sourceColumns.Add(location);
+		}
 	}
 
 	// The parent clearance detector is only vanilla's actor-discovery broadphase;
 	// it is not a semantic connection-distance rule. Query the world-height prism
-	// through all source endpoint columns, then let exact XY matching, no-tunneling
+	// through each source endpoint column, then let the column match, no-tunneling
 	// rules, and the real Conveyor Lift hologram decide which candidates are valid.
 	// WORLD_MAX is Unreal's world-coordinate bound, not a mod-defined lift range.
-	// Widen by the endpoint position tolerance so a target offset by up to that
-	// much from a source column is still returned when the columns are a single
-	// line (all source endpoints share X or Y).
-	FBox queryBounds = sourceBounds.ExpandBy(EndpointPositionTolerance);
-	queryBounds.Min.Z = -WORLD_MAX;
-	queryBounds.Max.Z = WORLD_MAX;
+	// Each prism is as wide as the endpoint position tolerance, so every target
+	// that FindBestTarget would accept for that column is returned.
 	TArray<AFGBuildable*> spatialCandidates;
-	buildableSubsystem->GetCollidingBuildablesInBoundingBox(
-		spatialCandidates,
-		queryBounds);
-	for (AFGBuildable* buildable : spatialCandidates)
+	for (const FVector& column : sourceColumns)
 	{
-		addCandidate(buildable);
+		const FBox queryBounds(
+			FVector(
+				column.X - EndpointPositionTolerance,
+				column.Y - EndpointPositionTolerance,
+				-WORLD_MAX),
+			FVector(
+				column.X + EndpointPositionTolerance,
+				column.Y + EndpointPositionTolerance,
+				WORLD_MAX));
+		spatialCandidates.Reset();
+		buildableSubsystem->GetCollidingBuildablesInBoundingBox(
+			spatialCandidates,
+			queryBounds);
+		for (AFGBuildable* buildable : spatialCandidates)
+		{
+			addCandidate(buildable);
+		}
 	}
 }
 
@@ -1427,7 +1490,11 @@ bool FBlueprintVerticalConveyorConnectionManager::EnsureBridgeRecipe(
 	if (state.LiftRecipe != recipe || !IsValid(state.BridgeHologram))
 	{
 		state.LiftRecipe = recipe;
+		const double spawnStartSeconds = FPlatformTime::Seconds();
 		SpawnBridgeHologram(state, stateIndex);
+		++UpdateTimingCurrent.Spawns;
+		UpdateTimingCurrent.SpawnSeconds +=
+			FPlatformTime::Seconds() - spawnStartSeconds;
 	}
 	return IsValid(state.BridgeHologram);
 }
@@ -1688,12 +1755,18 @@ bool FBlueprintVerticalConveyorConnectionManager::ConfigureBridgeHologram(
 	}
 
 	bridge->OnRep_ArrowDirection();
+	const double checkStartSeconds = FPlatformTime::Seconds();
 	bridge->UpdateClearance();
 	if (!finalValidation)
 	{
 		bridge->CheckBlueprintCommingling();
 	}
 	bridge->CheckValidPlacement();
+	if (!finalValidation)
+	{
+		UpdateTimingCurrent.CheckSeconds +=
+			FPlatformTime::Seconds() - checkStartSeconds;
+	}
 
 	TArray<TSubclassOf<UFGConstructDisqualifier>> disqualifiers;
 	bridge->GetConstructDisqualifiers(disqualifiers);
@@ -1769,12 +1842,13 @@ bool FBlueprintVerticalConveyorConnectionManager::ConfigurePreviewBridgeHologram
 	FConnectionState& state)
 {
 	// Reconfiguring a bridge rebuilds its lift mesh and clearance and reruns
-	// vanilla placement validation. While the blueprint and target do not move
-	// and nothing in the world was built or removed, every input is unchanged,
-	// so reuse the last successful result. Only successes are cached: a removal
-	// can only make a rejected bridge valid, and rejected ones are revalidated
-	// every update anyway. Final
-	// construction always reconfigures (ConfigureBridgeHologram finalValidation).
+	// vanilla placement validation (about 0.8 ms per lift, measured). While the
+	// blueprint and target do not move and nothing in the world was built or
+	// removed, every input is unchanged, so reuse the last result, valid or
+	// not. Rejected bridges are cached too: without that, each one was rebuilt
+	// on every update, even with the preview held still, and in the test
+	// fixture that was most of the preview time. Final construction always
+	// reconfigures (ConfigureBridgeHologram finalValidation).
 	const FEndpointRef blueprintEndpoint = GetBlueprintEndpoint(state, false);
 	const FEndpointRef targetEndpoint = GetTargetEndpoint(state);
 	const FTransform blueprintTransform =
@@ -1784,10 +1858,13 @@ bool FBlueprintVerticalConveyorConnectionManager::ConfigurePreviewBridgeHologram
 
 	const uint32 worldVersion =
 		VerticalConveyorAutoConnect::WorldChangeVersion();
+	// A rejected bridge is disabled after the search, so only a cached valid
+	// one must still be enabled to be reused as it is.
 	if (state.HasPreviewBridgeCache &&
 		state.PreviewBridgeWorldVersion == worldVersion &&
 		IsValid(state.BridgeHologram) &&
-		!state.BridgeHologram->IsDisabled() &&
+		(!state.PreviewBridgeCanConstruct ||
+		 !state.BridgeHologram->IsDisabled()) &&
 		state.PreviewBridgeHologram == state.BridgeHologram &&
 		state.PreviewBridgeRecipe == state.LiftRecipe &&
 		state.PreviewBridgeTarget == state.TargetBuildable &&
@@ -1803,30 +1880,33 @@ bool FBlueprintVerticalConveyorConnectionManager::ConfigurePreviewBridgeHologram
 	{
 		state.ResolvedLowerEndpointDirection =
 			state.PreviewBridgeOutputLowerDirection;
-		return true;
+		++UpdateTimingCurrent.CacheHits;
+		return state.PreviewBridgeCanConstruct;
 	}
 
 	const EFactoryConnectionDirection inputLowerDirection =
 		state.ResolvedLowerEndpointDirection;
+	const double rebuildStartSeconds = FPlatformTime::Seconds();
 	const bool canConstruct = ConfigureBridgeHologram(state, false, false);
-	state.HasPreviewBridgeCache = canConstruct;
-	if (canConstruct)
-	{
-		state.PreviewBridgeHologram = state.BridgeHologram;
-		state.PreviewBridgeRecipe = state.LiftRecipe;
-		state.PreviewBridgeTarget = state.TargetBuildable;
-		state.PreviewBridgeTargetKind = state.TargetKind;
-		state.PreviewBridgeBlueprintSide = state.BlueprintSide;
-		state.PreviewBridgeTargetSide = state.TargetSide;
-		state.PreviewBridgeTargetConnectionName = state.TargetConnectionName;
-		state.PreviewBridgeInputLowerDirection = inputLowerDirection;
-		state.PreviewBridgeOutputLowerDirection =
-			state.ResolvedLowerEndpointDirection;
-		state.PreviewBridgeSnapped = state.HasSnappedTarget;
-		state.PreviewBridgeBlueprintTransform = blueprintTransform;
-		state.PreviewBridgeTargetTransform = targetTransform;
-		state.PreviewBridgeWorldVersion = worldVersion;
-	}
+	++UpdateTimingCurrent.Rebuilds;
+	UpdateTimingCurrent.RebuildSeconds +=
+		FPlatformTime::Seconds() - rebuildStartSeconds;
+	state.HasPreviewBridgeCache = true;
+	state.PreviewBridgeCanConstruct = canConstruct;
+	state.PreviewBridgeHologram = state.BridgeHologram;
+	state.PreviewBridgeRecipe = state.LiftRecipe;
+	state.PreviewBridgeTarget = state.TargetBuildable;
+	state.PreviewBridgeTargetKind = state.TargetKind;
+	state.PreviewBridgeBlueprintSide = state.BlueprintSide;
+	state.PreviewBridgeTargetSide = state.TargetSide;
+	state.PreviewBridgeTargetConnectionName = state.TargetConnectionName;
+	state.PreviewBridgeInputLowerDirection = inputLowerDirection;
+	state.PreviewBridgeOutputLowerDirection =
+		state.ResolvedLowerEndpointDirection;
+	state.PreviewBridgeSnapped = state.HasSnappedTarget;
+	state.PreviewBridgeBlueprintTransform = blueprintTransform;
+	state.PreviewBridgeTargetTransform = targetTransform;
+	state.PreviewBridgeWorldVersion = worldVersion;
 	return canConstruct;
 }
 
@@ -1998,6 +2078,7 @@ void FBlueprintVerticalConveyorConnectionManager::FindBestTarget(
 	{
 		FEndpointRef BlueprintEndpoint;
 		FEndpointRef Endpoint;
+		FVector TargetLocation = FVector::ZeroVector;
 		float VerticalDistance = 0.0f;
 		bool CanDirectlyConnect = false;
 	};
@@ -2082,6 +2163,7 @@ void FBlueprintVerticalConveyorConnectionManager::FindBestTarget(
 			physicalCandidates.AddDefaulted_GetRef();
 		candidate.BlueprintEndpoint = effectiveBlueprintEndpoint;
 		candidate.Endpoint = effectiveTargetEndpoint;
+		candidate.TargetLocation = targetCandidate.Location;
 		candidate.VerticalDistance = verticalDistance;
 		candidate.CanDirectlyConnect = canDirectlyConnect;
 	}
@@ -2096,15 +2178,24 @@ void FBlueprintVerticalConveyorConnectionManager::FindBestTarget(
 			{
 				return first.VerticalDistance < second.VerticalDistance;
 			}
-			const FString firstName = IsValid(first.Endpoint.Buildable)
-				? first.Endpoint.Buildable->GetPathName()
-				: FString();
-			const FString secondName = IsValid(second.Endpoint.Buildable)
-				? second.Endpoint.Buildable->GetPathName()
-				: FString();
-			if (firstName != secondName)
+			// Break ties by position, not by name. With the multiplayer construct
+			// message the server repeats this search, and a buildable spawned
+			// during the session need not have the same name on client and
+			// server. Its position matches on both, up to the rounding of
+			// replicated positions (far below the gaps that matter here).
+			const FVector& firstLocation = first.TargetLocation;
+			const FVector& secondLocation = second.TargetLocation;
+			if (firstLocation.X != secondLocation.X)
 			{
-				return firstName.Compare(secondName, ESearchCase::CaseSensitive) < 0;
+				return firstLocation.X < secondLocation.X;
+			}
+			if (firstLocation.Y != secondLocation.Y)
+			{
+				return firstLocation.Y < secondLocation.Y;
+			}
+			if (firstLocation.Z != secondLocation.Z)
+			{
+				return firstLocation.Z < secondLocation.Z;
 			}
 			if (first.Endpoint.Kind != second.Endpoint.Kind)
 			{
@@ -2116,9 +2207,20 @@ void FBlueprintVerticalConveyorConnectionManager::FindBestTarget(
 				return static_cast<uint8>(first.Endpoint.Side) <
 					static_cast<uint8>(second.Endpoint.Side);
 			}
-			return first.Endpoint.ConnectionName.ToString().Compare(
-				second.Endpoint.ConnectionName.ToString(),
-				ESearchCase::CaseSensitive) < 0;
+			if (first.Endpoint.ConnectionName != second.Endpoint.ConnectionName)
+			{
+				return first.Endpoint.ConnectionName.ToString().Compare(
+					second.Endpoint.ConnectionName.ToString(),
+					ESearchCase::CaseSensitive) < 0;
+			}
+			// Only two buildables at exactly the same position get here.
+			const FString firstName = IsValid(first.Endpoint.Buildable)
+				? first.Endpoint.Buildable->GetPathName()
+				: FString();
+			const FString secondName = IsValid(second.Endpoint.Buildable)
+				? second.Endpoint.Buildable->GetPathName()
+				: FString();
+			return firstName.Compare(secondName, ESearchCase::CaseSensitive) < 0;
 		});
 
 	if (physicalCandidates.IsEmpty())
@@ -2276,12 +2378,18 @@ void FBlueprintVerticalConveyorConnectionManager::UpdateAutomaticConnections(
 	bool& outPlaySnapEffects)
 {
 	const double startSeconds = FPlatformTime::Seconds();
+	UpdateTimingCurrent = FUpdateTimingParts();
 	ON_SCOPE_EXIT
 	{
 		const double elapsedSeconds = FPlatformTime::Seconds() - startSeconds;
 		++UpdateTimingCount;
 		UpdateTimingTotalSeconds += elapsedSeconds;
-		UpdateTimingMaxSeconds = FMath::Max(UpdateTimingMaxSeconds, elapsedSeconds);
+		UpdateTimingTotal.Add(UpdateTimingCurrent);
+		if (elapsedSeconds > UpdateTimingMaxSeconds)
+		{
+			UpdateTimingMaxSeconds = elapsedSeconds;
+			UpdateTimingSlowest = UpdateTimingCurrent;
+		}
 	};
 
 	NearbyBuildables.RemoveAllSwap(
@@ -2292,7 +2400,12 @@ void FBlueprintVerticalConveyorConnectionManager::UpdateAutomaticConnections(
 
 	// Gather world endpoints once for all states instead of once per state.
 	TArray<FTargetEndpointCandidate> targetEndpoints;
+	const double searchStartSeconds = FPlatformTime::Seconds();
 	GatherTargetEndpoints(targetEndpoints);
+	UpdateTimingCurrent.SearchSeconds =
+		FPlatformTime::Seconds() - searchStartSeconds;
+	UpdateTimingMaxTargetEndpoints =
+		FMath::Max(UpdateTimingMaxTargetEndpoints, targetEndpoints.Num());
 
 	TSet<FEndpointKey> claimedTargetEndpoints;
 	for (int32 stateIndex = 0; stateIndex < ConnectionStates.Num(); ++stateIndex)
@@ -2307,11 +2420,14 @@ void FBlueprintVerticalConveyorConnectionManager::UpdateAutomaticConnections(
 		const bool previousValid = state.IsValid;
 		const FEndpointRef previousTargetEndpoint = GetTargetEndpoint(state);
 
+		const double matchStartSeconds = FPlatformTime::Seconds();
 		FindBestTarget(
 			state,
 			stateIndex,
 			claimedTargetEndpoints,
 			targetEndpoints);
+		UpdateTimingCurrent.MatchSeconds +=
+			FPlatformTime::Seconds() - matchStartSeconds;
 		if (state.IsValid && IsValid(state.TargetBuildable))
 		{
 			claimedTargetEndpoints.Add(MakeEndpointKey(GetTargetEndpoint(state)));
@@ -2557,8 +2673,13 @@ void FBlueprintVerticalConveyorConnectionManager::
 	// target claims resolve the same way they did in the preview. Only the
 	// states that connected in the preview claimed targets there, so skipping
 	// the others keeps the claims identical.
+	// A placement that connected nothing in the preview needs no world search.
 	TArray<FTargetEndpointCandidate> targetEndpoints;
-	GatherTargetEndpoints(targetEndpoints);
+	if (ConnectionStates.ContainsByPredicate(
+		[](const FConnectionState& state) { return state.ConnectOnConstruct; }))
+	{
+		GatherTargetEndpoints(targetEndpoints);
+	}
 
 	TSet<FEndpointKey> claimedTargetEndpoints;
 	int32 requested = 0;

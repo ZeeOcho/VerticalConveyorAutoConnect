@@ -8,6 +8,22 @@ All notable changes to this project will be documented here.
 
 - Packages are now also built for Windows and Linux dedicated servers
   (`Config/Alpakit.ini`). Multiplayer is still untested.
+- The search for targets queries each endpoint column separately instead of
+  one box around the whole blueprint, so the work no longer grows with the
+  blueprint's footprint. The server skips the search when a placement
+  connected nothing in the preview. The Verbose `update timing` line now also
+  reports the largest number of world endpoints searched.
+- The Verbose `update timing` summary is followed by two lines that split the
+  preview time into target search, preview lift creation, preview lift
+  rebuilds and vanilla placement checks, in total and for the slowest update.
+- A preview lift that vanilla rejects is no longer rebuilt and revalidated on
+  every update while nothing changed. Like accepted lifts, its result is now
+  reused until the blueprint or target moves or something is built or
+  removed. In the test fixture this was most of the preview time.
+- Two targets at the same distance in one column are now ordered by position
+  instead of by object name. In multiplayer the server repeats the search, and
+  a buildable placed during the session can have a different name on the
+  client and the server, so the two could pick different targets.
 
 ### Fixed
 

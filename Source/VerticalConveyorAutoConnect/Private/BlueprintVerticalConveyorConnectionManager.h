@@ -140,10 +140,11 @@ private:
 		// this endpoint, so the receiver searches for its seam again.
 		bool ConnectOnConstruct = false;
 
-		// Inputs of the last successful preview ConfigureBridgeHologram call, so
+		// Inputs and result of the last preview ConfigureBridgeHologram call, so
 		// an unchanged bridge is not reconfigured and revalidated every frame.
 		// Local to this hologram; not part of the construct message.
 		bool HasPreviewBridgeCache = false;
+		bool PreviewBridgeCanConstruct = false;
 		TObjectPtr<AFGConveyorLiftHologram> PreviewBridgeHologram = nullptr;
 		TSubclassOf<UFGRecipe> PreviewBridgeRecipe;
 		FTransform PreviewBridgeBlueprintTransform;
@@ -315,9 +316,29 @@ private:
 	// Verbose timing of UpdateAutomaticConnections, summarized once per
 	// hologram: when it constructs or goes away. The preview hologram survives
 	// successive placements of the same blueprint, so one line can cover many.
+	// The parts of one update, so the summary can say where the time went.
+	struct FUpdateTimingParts
+	{
+		double SearchSeconds = 0.0;
+		// FindBestTarget for all states, including Spawn and Rebuild below.
+		double MatchSeconds = 0.0;
+		int32 Spawns = 0;
+		double SpawnSeconds = 0.0;
+		int32 CacheHits = 0;
+		int32 Rebuilds = 0;
+		double RebuildSeconds = 0.0;
+		// Part of RebuildSeconds: clearance and vanilla placement checks.
+		double CheckSeconds = 0.0;
+
+		void Add(const FUpdateTimingParts& other);
+	};
 	int32 UpdateTimingCount = 0;
 	double UpdateTimingTotalSeconds = 0.0;
 	double UpdateTimingMaxSeconds = 0.0;
+	int32 UpdateTimingMaxTargetEndpoints = 0;
+	FUpdateTimingParts UpdateTimingCurrent;
+	FUpdateTimingParts UpdateTimingTotal;
+	FUpdateTimingParts UpdateTimingSlowest;
 
 	void LogUpdateTiming();
 	static bool IsConveyorFloorHole(const AFGBuildablePassthrough* hole);

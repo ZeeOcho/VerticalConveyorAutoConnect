@@ -214,8 +214,10 @@ Using it alone therefore causes a terminal near the top of a tall blueprint to
 discover much less vertical space than the same terminal near the centre.
 
 The vertical manager preserves the ordinary overlap feed but supplements it with
-one buildable-subsystem query through the complete world-height prism containing
-its source endpoint columns. XY matching (within the 2 cm endpoint tolerance) and no-endpoint-tunneling reduce
+one buildable-subsystem query per distinct source endpoint column: a
+world-height prism as wide as the 2 cm endpoint tolerance. (One prism around all
+columns would also scan every column between them, which grows with the
+blueprint's footprint.) XY matching (within the 2 cm endpoint tolerance) and no-endpoint-tunneling reduce
 that broadphase result to physical candidates. The generated, real
 `AFGConveyorLiftHologram` remains authoritative for length and constructibility;
 candidate discovery itself imposes no height limit.
@@ -266,6 +268,13 @@ intervening endpoint still blocks tunneling.
 
 Child holograms are cached per connection state and lift recipe for the lifetime
 of the parent blueprint hologram.
+
+Each state also caches its last preview validation result, accepted or
+rejected, together with its inputs: both endpoint transforms, target, recipe,
+sides, direction and the world change counter (bumped whenever any buildable
+begins or ends play). Reconfiguring a lift costs about 0.8 ms (measured), so
+revalidating unchanged lifts every update, as rejected ones once were, makes
+the preview slow even when held still.
 
 Do not destroy and respawn a child with the same stable name while the parent is
 alive: Unreal's deferred destruction can leave the old child registered and
