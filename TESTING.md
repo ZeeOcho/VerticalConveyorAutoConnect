@@ -142,6 +142,12 @@ Before a public release:
 5. if server targets will be advertised, test the packaged Windows/Linux
    dedicated-server targets that will be enabled.
 
+## Preview refresh
+
+- **PV1:** hold a blueprint still with a connected bridge preview, then have a
+  second player build a foundation through the lift's path. The preview must
+  stop showing that link on the next update.
+
 ## Multiplayer construct message
 
 - **MP1:** as a client in host/client multiplayer, place a large blueprint
@@ -253,7 +259,9 @@ seams and check:
 
 1. `initialized <n> open vertical endpoints in <t> ms` stays near 0 ms;
 2. `construct end bridges=<n> in <t> ms` stays in the tens of milliseconds;
-3. `update timing states=<n> calls=300 avg=<t> ms max=<t> ms` reports an average
+3. `update timing states=<n> calls=<n> avg=<t> ms max=<t> ms` (logged when the
+   preview hologram goes away, for example on switching blueprints; it can
+   cover several placements) reports an average
    of a few milliseconds or less while the preview is moved and held still.
 
 Holding the preview still must keep showing the same bridges; moving it by any

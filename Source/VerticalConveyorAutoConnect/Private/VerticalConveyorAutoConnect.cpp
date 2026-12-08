@@ -1,6 +1,7 @@
 #include "VerticalConveyorAutoConnect.h"
 
 #include "BlueprintVerticalConveyorConnectionManager.h"
+#include "Buildables/FGBuildable.h"
 #include "Equipment/FGBuildGunBuild.h"
 #include "FGConstructDisqualifier.h"
 #include "FGConstructionMessageInterface.h"
@@ -156,6 +157,28 @@ void FVerticalConveyorAutoConnectModule::StartupModule()
 			}
 		});
 
+	// Any buildable that begins or ends play may change the clearance a cached
+	// preview bridge was validated against. Bump the world change count so the
+	// manager revalidates instead of showing a link it can no longer build.
+	// BeginPlay also covers foundations and walls: they become lightweight
+	// instances inside their own BeginPlay. Removals of lightweight instances
+	// are not watched: a removal can only make a rejected bridge valid, and
+	// rejected bridges are not cached.
+	BuildableBeginPlayHook = SUBSCRIBE_METHOD_VIRTUAL_AFTER(
+		AFGBuildable::BeginPlay,
+		GetMutableDefault<AFGBuildable>(),
+		[](AFGBuildable* /*buildable*/)
+		{
+			++VerticalConveyorAutoConnect::WorldChangeVersion();
+		});
+	BuildableEndPlayHook = SUBSCRIBE_METHOD_VIRTUAL_AFTER(
+		AFGBuildable::EndPlay,
+		GetMutableDefault<AFGBuildable>(),
+		[](AFGBuildable* /*buildable*/, const EEndPlayReason::Type /*reason*/)
+		{
+			++VerticalConveyorAutoConnect::WorldChangeVersion();
+		});
+
 	ConveyorLiftValidationHook = SUBSCRIBE_METHOD_VIRTUAL_AFTER(
 		AFGConveyorLiftHologram::CheckValidPlacement,
 		GetMutableDefault<AFGConveyorLiftHologram>(),
@@ -187,6 +210,18 @@ void FVerticalConveyorAutoConnectModule::ShutdownModule()
 			UFGBuildGunStateBuild::Server_ConstructHologram,
 			ConstructHologramRequestHook);
 		ConstructHologramRequestHook.Reset();
+	}
+
+	if (BuildableBeginPlayHook.IsValid())
+	{
+		UNSUBSCRIBE_METHOD(AFGBuildable::BeginPlay, BuildableBeginPlayHook);
+		BuildableBeginPlayHook.Reset();
+	}
+
+	if (BuildableEndPlayHook.IsValid())
+	{
+		UNSUBSCRIBE_METHOD(AFGBuildable::EndPlay, BuildableEndPlayHook);
+		BuildableEndPlayHook.Reset();
 	}
 
 	if (ConveyorLiftValidationHook.IsValid())
