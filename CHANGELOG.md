@@ -4,6 +4,11 @@ All notable changes to this project will be documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- Packages are now also built for Windows and Linux dedicated servers
+  (`Config/Alpakit.ini`). Multiplayer is still untested.
+
 ### Fixed
 
 - Endpoint positions count as the same column or height within 2 cm instead
