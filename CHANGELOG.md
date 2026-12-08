@@ -13,6 +13,10 @@ All notable changes to this project will be documented here.
   blueprint's footprint. The server skips the search when a placement
   connected nothing in the preview. The Verbose `update timing` line now also
   reports the largest number of world endpoints searched.
+- Two targets at the same distance in one column are now ordered by position
+  instead of by object name. In multiplayer the server repeats the search, and
+  a buildable placed during the session can have a different name on the
+  client and the server, so the two could pick different targets.
 
 ### Fixed
 

@@ -2017,6 +2017,7 @@ void FBlueprintVerticalConveyorConnectionManager::FindBestTarget(
 	{
 		FEndpointRef BlueprintEndpoint;
 		FEndpointRef Endpoint;
+		FVector TargetLocation = FVector::ZeroVector;
 		float VerticalDistance = 0.0f;
 		bool CanDirectlyConnect = false;
 	};
@@ -2101,6 +2102,7 @@ void FBlueprintVerticalConveyorConnectionManager::FindBestTarget(
 			physicalCandidates.AddDefaulted_GetRef();
 		candidate.BlueprintEndpoint = effectiveBlueprintEndpoint;
 		candidate.Endpoint = effectiveTargetEndpoint;
+		candidate.TargetLocation = targetCandidate.Location;
 		candidate.VerticalDistance = verticalDistance;
 		candidate.CanDirectlyConnect = canDirectlyConnect;
 	}
@@ -2115,15 +2117,24 @@ void FBlueprintVerticalConveyorConnectionManager::FindBestTarget(
 			{
 				return first.VerticalDistance < second.VerticalDistance;
 			}
-			const FString firstName = IsValid(first.Endpoint.Buildable)
-				? first.Endpoint.Buildable->GetPathName()
-				: FString();
-			const FString secondName = IsValid(second.Endpoint.Buildable)
-				? second.Endpoint.Buildable->GetPathName()
-				: FString();
-			if (firstName != secondName)
+			// Break ties by position, not by name. With the multiplayer construct
+			// message the server repeats this search, and a buildable spawned
+			// during the session need not have the same name on client and
+			// server. Its position matches on both, up to the rounding of
+			// replicated positions (far below the gaps that matter here).
+			const FVector& firstLocation = first.TargetLocation;
+			const FVector& secondLocation = second.TargetLocation;
+			if (firstLocation.X != secondLocation.X)
 			{
-				return firstName.Compare(secondName, ESearchCase::CaseSensitive) < 0;
+				return firstLocation.X < secondLocation.X;
+			}
+			if (firstLocation.Y != secondLocation.Y)
+			{
+				return firstLocation.Y < secondLocation.Y;
+			}
+			if (firstLocation.Z != secondLocation.Z)
+			{
+				return firstLocation.Z < secondLocation.Z;
 			}
 			if (first.Endpoint.Kind != second.Endpoint.Kind)
 			{
@@ -2135,9 +2146,20 @@ void FBlueprintVerticalConveyorConnectionManager::FindBestTarget(
 				return static_cast<uint8>(first.Endpoint.Side) <
 					static_cast<uint8>(second.Endpoint.Side);
 			}
-			return first.Endpoint.ConnectionName.ToString().Compare(
-				second.Endpoint.ConnectionName.ToString(),
-				ESearchCase::CaseSensitive) < 0;
+			if (first.Endpoint.ConnectionName != second.Endpoint.ConnectionName)
+			{
+				return first.Endpoint.ConnectionName.ToString().Compare(
+					second.Endpoint.ConnectionName.ToString(),
+					ESearchCase::CaseSensitive) < 0;
+			}
+			// Only two buildables at exactly the same position get here.
+			const FString firstName = IsValid(first.Endpoint.Buildable)
+				? first.Endpoint.Buildable->GetPathName()
+				: FString();
+			const FString secondName = IsValid(second.Endpoint.Buildable)
+				? second.Endpoint.Buildable->GetPathName()
+				: FString();
+			return firstName.Compare(secondName, ESearchCase::CaseSensitive) < 0;
 		});
 
 	if (physicalCandidates.IsEmpty())
