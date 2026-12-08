@@ -269,6 +269,13 @@ intervening endpoint still blocks tunneling.
 Child holograms are cached per connection state and lift recipe for the lifetime
 of the parent blueprint hologram.
 
+Each state also caches its last preview validation result, accepted or
+rejected, together with its inputs: both endpoint transforms, target, recipe,
+sides, direction and the world change counter (bumped whenever any buildable
+begins or ends play). Reconfiguring a lift costs about 0.8 ms (measured), so
+revalidating unchanged lifts every update, as rejected ones once were, makes
+the preview slow even when held still.
+
 Do not destroy and respawn a child with the same stable name while the parent is
 alive: Unreal's deferred destruction can leave the old child registered and
 trigger duplicate-child assertions.

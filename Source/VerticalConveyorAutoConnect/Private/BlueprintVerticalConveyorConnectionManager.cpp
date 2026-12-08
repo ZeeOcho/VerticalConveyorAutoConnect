@@ -65,6 +65,7 @@ void FBlueprintVerticalConveyorConnectionManager::FUpdateTimingParts::Add(
 	const FUpdateTimingParts& other)
 {
 	SearchSeconds += other.SearchSeconds;
+	MatchSeconds += other.MatchSeconds;
 	Spawns += other.Spawns;
 	SpawnSeconds += other.SpawnSeconds;
 	CacheHits += other.CacheHits;
@@ -95,8 +96,9 @@ void FBlueprintVerticalConveyorConnectionManager::LogUpdateTiming()
 	UE_LOG(
 		LogVerticalConveyorAutoConnect,
 		Verbose,
-		TEXT("VerticalConveyorAutoConnect: update timing parts search=%.1f ms spawns=%d in %.1f ms rebuilds=%d in %.1f ms (checks %.1f ms) cache hits=%d"),
+		TEXT("VerticalConveyorAutoConnect: update timing parts search=%.1f ms match=%.1f ms spawns=%d in %.1f ms rebuilds=%d in %.1f ms (checks %.1f ms) cache hits=%d"),
 		total.SearchSeconds * 1000.0,
+		(total.MatchSeconds - total.SpawnSeconds - total.RebuildSeconds) * 1000.0,
 		total.Spawns,
 		total.SpawnSeconds * 1000.0,
 		total.Rebuilds,
@@ -106,9 +108,10 @@ void FBlueprintVerticalConveyorConnectionManager::LogUpdateTiming()
 	UE_LOG(
 		LogVerticalConveyorAutoConnect,
 		Verbose,
-		TEXT("VerticalConveyorAutoConnect: update timing slowest=%.1f ms search=%.1f ms spawns=%d in %.1f ms rebuilds=%d in %.1f ms (checks %.1f ms) cache hits=%d"),
+		TEXT("VerticalConveyorAutoConnect: update timing slowest=%.1f ms search=%.1f ms match=%.1f ms spawns=%d in %.1f ms rebuilds=%d in %.1f ms (checks %.1f ms) cache hits=%d"),
 		UpdateTimingMaxSeconds * 1000.0,
 		slowest.SearchSeconds * 1000.0,
+		(slowest.MatchSeconds - slowest.SpawnSeconds - slowest.RebuildSeconds) * 1000.0,
 		slowest.Spawns,
 		slowest.SpawnSeconds * 1000.0,
 		slowest.Rebuilds,
@@ -1839,12 +1842,13 @@ bool FBlueprintVerticalConveyorConnectionManager::ConfigurePreviewBridgeHologram
 	FConnectionState& state)
 {
 	// Reconfiguring a bridge rebuilds its lift mesh and clearance and reruns
-	// vanilla placement validation. While the blueprint and target do not move
-	// and nothing in the world was built or removed, every input is unchanged,
-	// so reuse the last successful result. Only successes are cached: a removal
-	// can only make a rejected bridge valid, and rejected ones are revalidated
-	// every update anyway. Final
-	// construction always reconfigures (ConfigureBridgeHologram finalValidation).
+	// vanilla placement validation (about 0.8 ms per lift, measured). While the
+	// blueprint and target do not move and nothing in the world was built or
+	// removed, every input is unchanged, so reuse the last result, valid or
+	// not. Rejected bridges are cached too: without that, each one was rebuilt
+	// on every update, even with the preview held still, and in the test
+	// fixture that was most of the preview time. Final construction always
+	// reconfigures (ConfigureBridgeHologram finalValidation).
 	const FEndpointRef blueprintEndpoint = GetBlueprintEndpoint(state, false);
 	const FEndpointRef targetEndpoint = GetTargetEndpoint(state);
 	const FTransform blueprintTransform =
@@ -1854,10 +1858,13 @@ bool FBlueprintVerticalConveyorConnectionManager::ConfigurePreviewBridgeHologram
 
 	const uint32 worldVersion =
 		VerticalConveyorAutoConnect::WorldChangeVersion();
+	// A rejected bridge is disabled after the search, so only a cached valid
+	// one must still be enabled to be reused as it is.
 	if (state.HasPreviewBridgeCache &&
 		state.PreviewBridgeWorldVersion == worldVersion &&
 		IsValid(state.BridgeHologram) &&
-		!state.BridgeHologram->IsDisabled() &&
+		(!state.PreviewBridgeCanConstruct ||
+		 !state.BridgeHologram->IsDisabled()) &&
 		state.PreviewBridgeHologram == state.BridgeHologram &&
 		state.PreviewBridgeRecipe == state.LiftRecipe &&
 		state.PreviewBridgeTarget == state.TargetBuildable &&
@@ -1874,7 +1881,7 @@ bool FBlueprintVerticalConveyorConnectionManager::ConfigurePreviewBridgeHologram
 		state.ResolvedLowerEndpointDirection =
 			state.PreviewBridgeOutputLowerDirection;
 		++UpdateTimingCurrent.CacheHits;
-		return true;
+		return state.PreviewBridgeCanConstruct;
 	}
 
 	const EFactoryConnectionDirection inputLowerDirection =
@@ -1884,24 +1891,22 @@ bool FBlueprintVerticalConveyorConnectionManager::ConfigurePreviewBridgeHologram
 	++UpdateTimingCurrent.Rebuilds;
 	UpdateTimingCurrent.RebuildSeconds +=
 		FPlatformTime::Seconds() - rebuildStartSeconds;
-	state.HasPreviewBridgeCache = canConstruct;
-	if (canConstruct)
-	{
-		state.PreviewBridgeHologram = state.BridgeHologram;
-		state.PreviewBridgeRecipe = state.LiftRecipe;
-		state.PreviewBridgeTarget = state.TargetBuildable;
-		state.PreviewBridgeTargetKind = state.TargetKind;
-		state.PreviewBridgeBlueprintSide = state.BlueprintSide;
-		state.PreviewBridgeTargetSide = state.TargetSide;
-		state.PreviewBridgeTargetConnectionName = state.TargetConnectionName;
-		state.PreviewBridgeInputLowerDirection = inputLowerDirection;
-		state.PreviewBridgeOutputLowerDirection =
-			state.ResolvedLowerEndpointDirection;
-		state.PreviewBridgeSnapped = state.HasSnappedTarget;
-		state.PreviewBridgeBlueprintTransform = blueprintTransform;
-		state.PreviewBridgeTargetTransform = targetTransform;
-		state.PreviewBridgeWorldVersion = worldVersion;
-	}
+	state.HasPreviewBridgeCache = true;
+	state.PreviewBridgeCanConstruct = canConstruct;
+	state.PreviewBridgeHologram = state.BridgeHologram;
+	state.PreviewBridgeRecipe = state.LiftRecipe;
+	state.PreviewBridgeTarget = state.TargetBuildable;
+	state.PreviewBridgeTargetKind = state.TargetKind;
+	state.PreviewBridgeBlueprintSide = state.BlueprintSide;
+	state.PreviewBridgeTargetSide = state.TargetSide;
+	state.PreviewBridgeTargetConnectionName = state.TargetConnectionName;
+	state.PreviewBridgeInputLowerDirection = inputLowerDirection;
+	state.PreviewBridgeOutputLowerDirection =
+		state.ResolvedLowerEndpointDirection;
+	state.PreviewBridgeSnapped = state.HasSnappedTarget;
+	state.PreviewBridgeBlueprintTransform = blueprintTransform;
+	state.PreviewBridgeTargetTransform = targetTransform;
+	state.PreviewBridgeWorldVersion = worldVersion;
 	return canConstruct;
 }
 
@@ -2415,11 +2420,14 @@ void FBlueprintVerticalConveyorConnectionManager::UpdateAutomaticConnections(
 		const bool previousValid = state.IsValid;
 		const FEndpointRef previousTargetEndpoint = GetTargetEndpoint(state);
 
+		const double matchStartSeconds = FPlatformTime::Seconds();
 		FindBestTarget(
 			state,
 			stateIndex,
 			claimedTargetEndpoints,
 			targetEndpoints);
+		UpdateTimingCurrent.MatchSeconds +=
+			FPlatformTime::Seconds() - matchStartSeconds;
 		if (state.IsValid && IsValid(state.TargetBuildable))
 		{
 			claimedTargetEndpoints.Add(MakeEndpointKey(GetTargetEndpoint(state)));

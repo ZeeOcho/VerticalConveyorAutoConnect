@@ -16,6 +16,10 @@ All notable changes to this project will be documented here.
 - The Verbose `update timing` summary is followed by two lines that split the
   preview time into target search, preview lift creation, preview lift
   rebuilds and vanilla placement checks, in total and for the slowest update.
+- A preview lift that vanilla rejects is no longer rebuilt and revalidated on
+  every update while nothing changed. Like accepted lifts, its result is now
+  reused until the blueprint or target moves or something is built or
+  removed. In the test fixture this was most of the preview time.
 - Two targets at the same distance in one column are now ordered by position
   instead of by object name. In multiplayer the server repeats the search, and
   a buildable placed during the session can have a different name on the

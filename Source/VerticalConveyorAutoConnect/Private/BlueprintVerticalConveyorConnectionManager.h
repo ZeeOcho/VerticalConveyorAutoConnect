@@ -140,10 +140,11 @@ private:
 		// this endpoint, so the receiver searches for its seam again.
 		bool ConnectOnConstruct = false;
 
-		// Inputs of the last successful preview ConfigureBridgeHologram call, so
+		// Inputs and result of the last preview ConfigureBridgeHologram call, so
 		// an unchanged bridge is not reconfigured and revalidated every frame.
 		// Local to this hologram; not part of the construct message.
 		bool HasPreviewBridgeCache = false;
+		bool PreviewBridgeCanConstruct = false;
 		TObjectPtr<AFGConveyorLiftHologram> PreviewBridgeHologram = nullptr;
 		TSubclassOf<UFGRecipe> PreviewBridgeRecipe;
 		FTransform PreviewBridgeBlueprintTransform;
@@ -319,6 +320,8 @@ private:
 	struct FUpdateTimingParts
 	{
 		double SearchSeconds = 0.0;
+		// FindBestTarget for all states, including Spawn and Rebuild below.
+		double MatchSeconds = 0.0;
 		int32 Spawns = 0;
 		double SpawnSeconds = 0.0;
 		int32 CacheHits = 0;
